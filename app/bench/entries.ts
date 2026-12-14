@@ -132,7 +132,7 @@ export const PROVIDERS: Record<ProviderKey, Provider> = {
   unknown: { name: "Not recorded", color: "#8a8f98", mark: "?", ink: "#fff" },
 };
 
-export type Access = "public-api" | "no-public-api";
+export type Access = "public-api" | "no-public-api" | "unknown";
 
 export type Entry = {
   id: string;
@@ -153,6 +153,14 @@ export const ENTRIES: readonly Entry[] = [
     provider: "openai",
     access: "public-api",
     runIds: ["grand-theft-astra-002"],
+  },
+  {
+    id: "gpt-6-3-astra-persistent--niteshift",
+    models: ["GPT 6.3 Astra persistent"],
+    harness: "Niteshift",
+    provider: "openai",
+    access: "unknown",
+    runIds: ["grand-theft-astra-6-3"],
   },
   {
     id: "claude-opus-5-5--claude-code",

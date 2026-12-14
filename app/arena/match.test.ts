@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ENTRIES, getEntry } from "../bench/entries";
+import { loadPublishedRegistry } from "../registry/load";
 import type { PublishedGame } from "../registry/schema";
+import { INITIAL_RATING } from "./elo";
 import {
   arenaPlayPath,
   findMatch,
@@ -53,6 +55,24 @@ describe("findMatch", () => {
     expect(matchPath(match!)).toBe(
       `/arena?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`,
     );
+  });
+
+  it("offers Astra 6.3 separately from the earlier Astra run", async () => {
+    const { games } = await loadPublishedRegistry();
+    const current = "grand-theft-astra-6-3";
+    const previous = "grand-theft-astra-002";
+    const match = findMatch(getContenders(games), current, previous);
+
+    expect(match?.[0].entry).toMatchObject({
+      models: ["GPT 6.3 Astra persistent"],
+      harness: "Niteshift",
+    });
+    expect(match?.[1].entry.harness).toBe("Codex");
+    expect(match?.[0].entry.id).not.toBe(match?.[1].entry.id);
+
+    const ratings = initialRatings();
+    expect(ratings[current]).toEqual({ rating: INITIAL_RATING, votes: 0 });
+    expect(ratings[previous]).toBeDefined();
   });
 
   it("rejects missing, repeated or unknown runs", () => {
