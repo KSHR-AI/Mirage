@@ -50,6 +50,11 @@ seed, host, or template for a game.
   and need `VOTE_SECRET` (32+ characters). Without them production turns
   voting off. Never store a raw IP or other voter identity, and never expose
   these variables to the player, game frames, or contributor code.
+- Mirage for iOS (`ios/`, `app/apps`, `app/api/mirage`) is a separate product
+  in this repository; Bench rules about runs and records do not apply to it.
+  Mini apps are hostile code: run them only in `MiniAppSandbox`, never on
+  mirageml.com. ChatGPT access and refresh tokens never leave the phone. See
+  [ios/README.md](ios/README.md).
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md),
   [submissions/README.md](submissions/README.md), and [TODO.md](TODO.md). Run
   `pnpm check` for every affected control-plane surface.

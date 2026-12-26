@@ -120,7 +120,8 @@ private struct ProgressPane: View {
 
     private var title: String {
         switch workshop.phase {
-        case .writing(let lines): "Writing it, \(lines) lines"
+        case .writing(let lines) where lines > 1: "Writing it, \(lines) lines"
+        case .writing: "Writing it"
         default: "Planning your app"
         }
     }

@@ -68,10 +68,10 @@ struct CreateView: View {
                 Image("ChatGPTMark").resizable().frame(width: 14, height: 14)
                 if session.sharesPlan {
                     Text("Using ChatGPT plan")
-                    Link("Manage usage", destination: Config.chatGPTUsage)
+                    Link("Manage usage", destination: Config.chatGPTUsage).foregroundStyle(.tint)
                 } else {
                     Text("ChatGPT plan not shared")
-                    Button("Allow") { Task { await session.signIn(askAgain: true) } }
+                    Button("Allow") { Task { await session.signIn(askAgain: true) } }.foregroundStyle(.tint)
                 }
                 Spacer()
                 if session.models.count > 1, let model = session.model {

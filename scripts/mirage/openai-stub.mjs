@@ -47,9 +47,11 @@ const random = () => randomBytes(24).toString("base64url");
 /** @param {{ port: number, chunkDelay?: number }} options */
 export async function startStub({ port, chunkDelay = 60 }) {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
+  // A new key needs a new ID, or Mirage would check tokens with the old one.
+  const kid = random();
   const jwk = {
     ...(await exportJWK(publicKey)),
-    kid: "stub",
+    kid,
     alg: "RS256",
     use: "sig",
   };
@@ -57,7 +59,6 @@ export async function startStub({ port, chunkDelay = 60 }) {
   const codes = new Map();
   const refreshTokens = new Map();
   const accessTokens = new Map();
-  const clients = new Map();
 
   const json = (response, status, body) =>
     response
@@ -88,7 +89,8 @@ export async function startStub({ port, chunkDelay = 60 }) {
     if (query.client_id === "dynamic_agent_client")
       return query.agent_name_hint ? null : "agent_name_hint";
     if (query.agent_name_hint) return "agent_name_hint";
-    return clients.has(query.client_id) ? null : "client_id";
+    // Recognized by shape, so sign-ins keep working after a restart.
+    return /^oaiapp_stub\w{32}$/.test(query.client_id) ? null : "client_id";
   }
 
   function authorizePage(query) {
@@ -116,7 +118,7 @@ ${link("plus", "Test user with Plus", "main")}${link("free", "Test user without 
       name: "Test User",
       ...(nonce ? { nonce } : {}),
     })
-      .setProtectedHeader({ alg: "RS256", kid: "stub" })
+      .setProtectedHeader({ alg: "RS256", kid })
       .setIssuer(issuer)
       .setAudience(clientId)
       .setSubject(`stub-${choice}`)
@@ -171,7 +173,6 @@ ${link("plus", "Test user with Plus", "main")}${link("free", "Test user without 
         ? `oaiapp_stub${randomUUID().replaceAll("-", "")}`
         : query.client_id;
       const code = random();
-      clients.set(clientId, query.choice);
       codes.set(code, {
         clientId,
         choice: query.choice,

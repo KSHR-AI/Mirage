@@ -105,15 +105,14 @@ final class Session {
 
     func deleteAccount() async throws {
         try await api.deleteAccount()
+        chatGPT.forgetRegistration()
         forget()
         await chatGPT.signOut()
-        chatGPT.forgetRegistration()
     }
 
-    /// Mirage's server no longer accepts this session.
+    /// ChatGPT or Mirage no longer accepts this sign-in.
     func expire() {
         forget()
-        problem = "You’ve been signed out. Sign in again to continue."
     }
 
     private func forget() {

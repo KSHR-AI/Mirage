@@ -88,8 +88,11 @@ struct AIFailureView: View {
             Image(systemName: symbol).font(.system(size: 40)).foregroundStyle(.secondary)
             Text(title).font(.title2.bold())
             Text(message).foregroundStyle(.secondary)
+            if let problem = session.problem { Text(problem).font(.subheadline).foregroundStyle(.red) }
             VStack(spacing: 4) {
                 switch failure {
+                case .signedOut where session.status == .signingIn, .planNotShared where session.status == .signingIn:
+                    ProgressView("Finishing sign-in").frame(minHeight: 52)
                 case .usageLimit:
                     Button("Manage usage") { openURL(Config.chatGPTUsage) }.buttonStyle(WideButton())
                     Button("Try again", action: retry).frame(minHeight: 44)
