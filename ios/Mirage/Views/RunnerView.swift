@@ -37,6 +37,7 @@ struct RunnerView: View {
     let id: String
     @Environment(\.dismiss) private var dismiss
     @Environment(BlockList.self) private var blocks
+    @Environment(History.self) private var history
     @State private var app: PostedApp?
     @State private var code: String?
     @State private var problem: String?
@@ -75,6 +76,11 @@ struct RunnerView: View {
 
     private func load() async {
         problem = nil
-        do { (app, code) = try await MirageAPI().open(id) } catch { problem = error.localizedDescription }
+        do {
+            (app, code) = try await MirageAPI().open(id)
+            history.use(id)
+        } catch {
+            problem = error.localizedDescription
+        }
     }
 }

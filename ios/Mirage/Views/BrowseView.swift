@@ -1,19 +1,23 @@
 import SwiftUI
 
-struct DiscoverView: View {
+/// The index of every posted app.
+struct BrowseView: View {
     let create: () -> Void
-    @Environment(Feed.self) private var feed
+    @Environment(Catalog.self) private var catalog
     @Environment(BlockList.self) private var blocks
+    @Environment(History.self) private var history
     @State private var opened: PostedApp?
 
-    private var visible: [PostedApp] { feed.apps.filter { !blocks.contains($0.creatorId) } }
+    private var visible: [PostedApp] {
+        catalog.apps.filter { !blocks.contains($0.creatorId) && !history.hasReported($0.id) }
+    }
 
     var body: some View {
         NavigationStack {
             Group {
                 if !visible.isEmpty {
                     list
-                } else if feed.hasLoaded {
+                } else if catalog.hasLoaded {
                     ContentUnavailableView {
                         Label("No apps yet", systemImage: "square.grid.2x2")
                     } description: {
@@ -21,23 +25,23 @@ struct DiscoverView: View {
                     } actions: {
                         Button("Make an app", action: create).buttonStyle(.borderedProminent)
                     }
-                } else if let problem = feed.problem {
+                } else if let problem = catalog.problem {
                     ContentUnavailableView {
                         Label("Can’t load apps", systemImage: "wifi.exclamationmark")
                     } description: {
                         Text(problem)
                     } actions: {
-                        Button("Try again") { Task { await feed.reload() } }.buttonStyle(.borderedProminent)
+                        Button("Try again") { Task { await catalog.reload() } }.buttonStyle(.borderedProminent)
                     }
                 } else {
                     placeholder
                 }
             }
-            .navigationTitle("Discover")
+            .navigationTitle("Browse")
             .navigationDestination(for: PostedApp.self) { AppDetailView(app: $0) }
-            .refreshable { await feed.reload() }
+            .refreshable { await catalog.reload() }
         }
-        .task { await feed.reload() }
+        .task { await catalog.reload() }
         .fullScreenCover(item: $opened) { RunnerView(id: $0.id) }
     }
 
@@ -53,7 +57,7 @@ struct DiscoverView: View {
                 }
             }
             .navigationLinkIndicatorVisibility(.hidden)
-            .task { await feed.loadMore(after: app) }
+            .task { await catalog.loadMore(after: app) }
         }
         .listStyle(.plain)
     }
@@ -110,10 +114,13 @@ struct AppDetailView: View {
 /// Report, block, or delete.
 struct AppMenu: View {
     let app: PostedApp
+    /// Tells the player to pause while a question or form is up.
+    var onAsking: (Bool) -> Void = { _ in }
     let onGone: () -> Void
     @Environment(Session.self) private var session
     @Environment(BlockList.self) private var blocks
     @Environment(Feed.self) private var feed
+    @Environment(Catalog.self) private var catalog
     @State private var isReporting = false
     @State private var isBlocking = false
     @State private var isDeleting = false
@@ -128,10 +135,12 @@ struct AppMenu: View {
                 Button("Block \(app.creatorName)", systemImage: "hand.raised", role: .destructive) { isBlocking = true }
             }
         }
-        .sheet(isPresented: $isReporting) { ReportView(app: app) }
+        .onChange(of: isReporting || isBlocking || isDeleting || problem != nil) { onAsking($1) }
+        .sheet(isPresented: $isReporting, onDismiss: feed.applyFilters) { ReportView(app: app) }
         .alert("Block \(app.creatorName)?", isPresented: $isBlocking) {
             Button("Block", role: .destructive) {
                 blocks.block(app)
+                feed.applyFilters()
                 onGone()
             }
             Button("Cancel", role: .cancel) {}
@@ -155,6 +164,7 @@ struct AppMenu: View {
         do {
             try await session.api.delete(app.id)
             feed.remove(app.id)
+            catalog.remove(app.id)
             onGone()
         } catch {
             problem = error.localizedDescription
@@ -165,6 +175,7 @@ struct AppMenu: View {
 struct ReportView: View {
     let app: PostedApp
     @Environment(Session.self) private var session
+    @Environment(History.self) private var history
     @Environment(\.dismiss) private var dismiss
     @State private var reason: String?
     @State private var note = ""
@@ -184,7 +195,7 @@ struct ReportView: View {
                 if isSent {
                     ContentUnavailableView(
                         "Thanks for reporting", systemImage: "checkmark.circle",
-                        description: Text("We’ll review \(app.name). To stop seeing this creator, block them from the same menu.")
+                        description: Text("We’ll review \(app.name). It won’t come up for you again.")
                     )
                 } else {
                     form
@@ -233,6 +244,7 @@ struct ReportView: View {
         defer { isSending = false }
         do {
             try await session.api.report(app.id, reason: reason, note: note)
+            history.report(app.id)
             isSent = true
         } catch {
             problem = error.localizedDescription

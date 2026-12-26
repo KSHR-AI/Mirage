@@ -87,7 +87,7 @@ struct PostView: View {
         VStack(spacing: 10) {
             AppIconView(details: app.details, size: 96)
             Text("\(app.name) is live").font(.title2.bold()).padding(.top, 10)
-            Text("It’s at the top of Discover.").foregroundStyle(.secondary)
+            Text("It’s next in your feed, and anyone can play it.").foregroundStyle(.secondary)
             ShareLink(item: app.link) { Text("Share link") }.buttonStyle(WideButton()).padding(.top, 20)
         }
         .multilineTextAlignment(.center)
@@ -110,7 +110,7 @@ struct PostView: View {
                 $0.postedID = app.id
             }
             posted = app
-            await feed.reload()
+            feed.showNext(app)
         } catch let failure as MirageAPI.Failure where failure.code == "not-found" {
             // It was deleted since. The next try posts it as a new app.
             workshop.update { $0.postedID = nil }

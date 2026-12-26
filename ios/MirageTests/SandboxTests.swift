@@ -91,4 +91,147 @@ struct SandboxTests {
         """, in: page)
         #expect(found == "")
     }
+
+    @Test func stopsOutsideAWindowAndCarriesOnInside() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let page = try await MiniAppSandbox.open(code: """
+        <!doctype html><html><body><script>
+        window.ticks = 0; window.frames_ = 0; window.kept = "round 3";
+        setInterval(() => ticks++, 20);
+        (function draw() { frames_++; requestAnimationFrame(draw); })();
+        </script></body></html>
+        """, storage: .draft(UUID())) {}
+        page.webView.frame = window.bounds
+        window.addSubview(page.webView)
+        await page.waitUntilDrawn()
+        let counts = "return `${ticks} ${frames_}`"
+        func read() async throws -> [Int] { try await value(counts, in: page).split(separator: " ").map { Int($0)! } }
+
+        let start = try await read()
+        try await Task.sleep(for: .seconds(1))
+        let running = try await read()
+        #expect(running[0] - start[0] > 20)
+        #expect(running[1] - start[1] > 20)
+
+        page.webView.removeFromSuperview()
+        try await Task.sleep(for: .milliseconds(300))
+        let left = try await read()
+        try await Task.sleep(for: .seconds(2))
+        let away = try await read()
+        #expect(away[0] - left[0] <= 5, "timers ran \(away[0] - left[0]) times")
+        #expect(away[1] - left[1] <= 2, "drew \(away[1] - left[1]) times")
+
+        window.addSubview(page.webView)
+        await page.waitForFrame()
+        try await Task.sleep(for: .seconds(1))
+        #expect(try await read()[1] - away[1] > 20)
+        #expect(try await value("return kept", in: page) == "round 3")
+    }
+
+    /// The way the feed uses it: readied behind the current page, suspended,
+    /// then brought forward.
+    @Test func paintsBackstageAndAgainAfterSuspension() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let backstage = UIView(frame: window.bounds)
+        let front = UIView(frame: window.bounds)
+        window.addSubview(backstage)
+        window.addSubview(front)
+        let page = try await MiniAppSandbox.open(
+            code: "<!doctype html><html><body style='background:#f0f'></body></html>", storage: .draft(UUID())
+        ) {}
+        page.webView.frame = window.bounds
+        page.webView.scrollView.isScrollEnabled = false
+        backstage.addSubview(page.webView)
+        await page.waitUntilDrawn()
+        let picture = await page.picture()
+        #expect(isMagenta(picture))
+        page.webView.removeFromSuperview()
+        try await Task.sleep(for: .seconds(1))
+        front.addSubview(page.webView)
+        await page.waitForFrame()
+        let screen = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        #expect(isMagenta(screen))
+    }
+
+    private func isMagenta(_ image: UIImage?) -> Bool {
+        guard let image = image?.cgImage else { return false }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+        context?.draw(image, in: CGRect(x: -image.width / 2, y: -image.height / 2, width: image.width, height: image.height))
+        return pixel[0] > 200 && pixel[1] < 60 && pixel[2] > 200
+    }
+
+    @Test func soundStopsWithTheApp() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let page = try await run("")
+        window.addSubview(page.webView)
+        await page.waitForFrame()
+        _ = try await value("""
+        window.sound = new AudioContext();
+        const note = sound.createOscillator(); note.connect(sound.destination); note.start();
+        await sound.resume(); return sound.state
+        """, in: page)
+        func played() async throws -> Double {
+            let time = try await value("return String(sound.currentTime)", in: page)
+            return Double(time) ?? -1
+        }
+        let start = try await played()
+        try await Task.sleep(for: .seconds(1))
+        let playing = try await played()
+        #expect(playing - start > 0.5)
+        await page.webView.setAllMediaPlaybackSuspended(true)
+        page.webView.removeFromSuperview()
+        try await Task.sleep(for: .milliseconds(300))
+        let left = try await played()
+        try await Task.sleep(for: .seconds(2))
+        let later = try await played()
+        #expect(later - left < 0.3)
+    }
+
+    @Test func anUnloadedAppIsFreed() async throws {
+        weak var page: MiniAppSandbox?
+        weak var webView: WKWebView?
+        do {
+            let opened = try await run("<script>setInterval(() => {}, 10)</script>")
+            await opened.waitUntilDrawn(limit: .milliseconds(200))
+            (page, webView) = (opened, opened.webView)
+        }
+        for _ in 0..<30 where webView != nil { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(page == nil && webView == nil)
+    }
+
+    @Test func storageCanBeDeletedOnceUnloaded() async throws {
+        let storage = MiniAppStorage.posted("scrolledPast")
+        do { _ = try await run("<script>localStorage.setItem('k', 'v')</script>", in: storage) }
+        #expect(await WKWebsiteDataStore.allDataStoreIdentifiers.contains(storage.id))
+        // As long as the feed waits.
+        try await Task.sleep(for: .seconds(3))
+        MiniAppStorage.delete(storage)
+        try await Task.sleep(for: .seconds(1))
+        #expect(await !WKWebsiteDataStore.allDataStoreIdentifiers.contains(storage.id))
+    }
+
+    @Test func aStuckAppHoldsNothingUp() async throws {
+        let page = try await MiniAppSandbox.open(
+            code: "<!doctype html><html><body><script>while (true) {}</script></body></html>", storage: .draft(UUID())
+        ) {}
+        let start = ContinuousClock.now
+        await page.waitUntilDrawn(limit: .seconds(1))
+        _ = await page.picture()
+        #expect(start.duration(to: .now) < .seconds(3))
+    }
 }

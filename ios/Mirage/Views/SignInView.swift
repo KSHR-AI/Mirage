@@ -64,7 +64,7 @@ struct PlanNotice: View {
     var body: some View {
         VStack(spacing: 12) {
             Image("ChatGPTMark").resizable().frame(width: 40, height: 40)
-            Text("You’re using your ChatGPT plan").font(.title2.bold())
+            Text("You’re using your ChatGPT plan").font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
             Text("Making and changing apps counts toward your plan. You can check or limit what Mirage uses in ChatGPT’s settings.")
                 .foregroundStyle(.secondary)
             Button("Got it") { dismiss() }.buttonStyle(WideButton()).padding(.top, 12)

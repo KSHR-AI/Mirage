@@ -1,0 +1,40 @@
+<!--mirage {"name":"Ink Trail","tagline":"Drag through the dots without crossing your own line","symbol":"paintbrush.fill","color":"teal","ageRating":"4+"}-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ink Trail</title>
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: #f3eee3; color: #17363a; font: 17px/1.4 -apple-system, sans-serif; touch-action: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+#score { position: fixed; top: 14px; left: 20px; font: 800 34px -apple-system, sans-serif; }
+#note { position: fixed; bottom: 20px; left: 0; right: 0; text-align: center; opacity: .75; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas><div id="score">0</div><div id="note">Drag from dot to dot</div>
+<script>
+const c = document.getElementById("c"), g = c.getContext("2d"), score = document.getElementById("score"), note = document.getElementById("note");
+let w, h, line = [], dot, count = 0, drawing = false;
+function size() { const d = devicePixelRatio || 1; w = innerWidth; h = innerHeight; c.width = w * d; c.height = h * d; g.setTransform(d, 0, 0, d, 0, 0); if (!dot || dot.x > w || dot.y > h) place(); draw(); }
+function place() { dot = { x: 40 + Math.random() * (w - 80), y: 80 + Math.random() * (h - 160) }; }
+function draw() {
+  g.clearRect(0, 0, w, h); g.fillStyle = "#e4572e"; g.beginPath(); g.arc(dot.x, dot.y, 16, 0, 7); g.fill();
+  g.strokeStyle = "#17363a"; g.lineWidth = 9; g.lineCap = g.lineJoin = "round"; g.beginPath(); line.forEach((p) => g.lineTo(p.x, p.y)); g.stroke();
+}
+addEventListener("pointerdown", (e) => { drawing = true; count = 0; score.textContent = 0; line = [{ x: e.clientX, y: e.clientY }]; note.textContent = "Keep going"; draw(); });
+addEventListener("pointermove", (e) => {
+  if (!drawing) return;
+  const p = { x: e.clientX, y: e.clientY };
+  line.push(p);
+  if (Math.hypot(p.x - dot.x, p.y - dot.y) < 28) { count++; score.textContent = count; place(); }
+  if (line.slice(0, -14).some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 7)) { drawing = false; note.textContent = "You crossed your line. Drag to try again"; }
+  draw();
+});
+for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => { if (drawing) note.textContent = "You reached " + count + ". Drag to go again"; drawing = false; });
+addEventListener("resize", size); size();
+</script>
+</body>
+</html>

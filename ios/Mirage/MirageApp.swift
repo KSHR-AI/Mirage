@@ -4,8 +4,18 @@ import SwiftUI
 struct MirageApp: App {
     @State private var session = Session()
     @State private var drafts = Drafts()
-    @State private var blocks = BlockList()
-    @State private var feed = Feed()
+    @State private var blocks: BlockList
+    @State private var history: History
+    @State private var feed: Feed
+    @State private var catalog = Catalog()
+
+    init() {
+        let blocks = BlockList()
+        let history = History()
+        _blocks = State(initialValue: blocks)
+        _history = State(initialValue: history)
+        _feed = State(initialValue: Feed(blocks: blocks, history: history))
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -13,16 +23,18 @@ struct MirageApp: App {
                 .environment(session)
                 .environment(drafts)
                 .environment(blocks)
+                .environment(history)
                 .environment(feed)
+                .environment(catalog)
         }
     }
 }
 
 struct RootView: View {
-    enum Tab { case discover, create, you }
+    enum Tab { case play, browse, create, you }
 
     @Environment(Session.self) private var session
-    @State private var tab = Tab.discover
+    @State private var tab = Tab.play
     @State private var linked: LinkedApp?
 
     private struct LinkedApp: Identifiable { let id: String }
@@ -30,8 +42,11 @@ struct RootView: View {
     var body: some View {
         @Bindable var session = session
         TabView(selection: $tab) {
-            SwiftUI.Tab("Discover", systemImage: "square.grid.2x2.fill", value: Tab.discover) {
-                DiscoverView { tab = .create }
+            SwiftUI.Tab("Play", systemImage: "play.fill", value: Tab.play) {
+                FeedView(isShowing: tab == .play && linked == nil) { tab = .create }
+            }
+            SwiftUI.Tab("Browse", systemImage: "square.grid.2x2.fill", value: Tab.browse) {
+                BrowseView { tab = .create }
             }
             SwiftUI.Tab("Create", systemImage: "plus.circle.fill", value: Tab.create) {
                 CreateView()
@@ -40,6 +55,8 @@ struct RootView: View {
                 YouView { tab = .create }
             }
         }
+        // The feed is dark, like a video feed; other screens follow the iPhone.
+        .preferredColorScheme(tab == .play ? .dark : nil)
         .sheet(isPresented: $session.showsPlanNotice) { PlanNotice() }
         .fullScreenCover(item: $linked) { RunnerView(id: $0.id) }
         .onOpenURL { url in

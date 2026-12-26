@@ -154,7 +154,7 @@ struct AIFailureView: View {
         case .usageLimit:
             "This could be your ChatGPT plan’s limit or the one set for Mirage. Check both in ChatGPT."
         case .notEligible:
-            "Making apps uses your own ChatGPT plan, and this account can’t share one. You can still use everything in Discover."
+            "Making apps uses your own ChatGPT plan, and this account can’t share one. You can still play everything others post."
         case .signedOut: "Your ChatGPT sign-in has ended."
         case .planNotShared: "Mirage makes apps with your ChatGPT plan. Allow it on the next screen."
         case .declined(let words): words.isEmpty ? "Try describing it another way." : words

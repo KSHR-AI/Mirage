@@ -1,0 +1,43 @@
+<!--mirage {"name":"Beat Tap","tagline":"Tap when the ring meets the circle","symbol":"music.note","color":"pink","ageRating":"4+"}-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beat Tap</title>
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: #2b0f2e; color: #ffe3f1; font: 17px/1.4 -apple-system, sans-serif; touch-action: none; }
+body { display: grid; place-items: center; }
+#pad { width: 132px; height: 132px; border-radius: 50%; background: #ff5fa2; }
+#ring { position: fixed; left: 50%; top: 50%; width: 132px; height: 132px; margin: -66px; border: 5px solid #ffe3f1; border-radius: 50%; transform: scale(2.4); }
+#score { position: fixed; top: 14px; left: 0; right: 0; text-align: center; font: 800 40px -apple-system, sans-serif; }
+#note { position: fixed; bottom: 24px; left: 0; right: 0; text-align: center; opacity: .8; }
+</style>
+</head>
+<body>
+<div id="score">0</div><div id="pad"></div><div id="ring"></div><div id="note">Tap to start</div>
+<script>
+const ring = document.getElementById("ring"), score = document.getElementById("score"), note = document.getElementById("note");
+let audio, playing = false, scale = 2.4, points = 0, last = 0, hum;
+function sound(f) { const o = audio.createOscillator(), v = audio.createGain(); o.frequency.value = f; v.gain.setValueAtTime(.2, audio.currentTime); v.gain.exponentialRampToValueAtTime(.001, audio.currentTime + .25); o.connect(v).connect(audio.destination); o.start(); o.stop(audio.currentTime + .25); }
+function loop(now) {
+  if (!playing) return;
+  scale -= Math.min(.05, (now - last) / 1000) * (1 + points * .05); last = now;
+  if (scale < .6) return end();
+  ring.style.transform = `scale(${scale})`; requestAnimationFrame(loop);
+}
+function end() { playing = false; hum.stop(); note.textContent = "You kept " + points + " beats. Tap to go again"; }
+addEventListener("click", () => {
+  // The tap that ends a round doesn't start the next.
+  if (playing || performance.now() - last < 400) return;
+  audio ??= new AudioContext(); audio.resume();
+  playing = true; points = 0; scale = 2.4; score.textContent = 0; note.textContent = "Tap when they meet"; last = performance.now(); hum = audio.createOscillator(); hum.frequency.value = 80; hum.connect(audio.destination); hum.start(); requestAnimationFrame(loop);
+});
+addEventListener("pointerdown", () => {
+  if (!playing) return;
+  if (Math.abs(scale - 1) < .22) { points++; score.textContent = points; scale = 2.4; sound(440 + points * 30); } else end();
+});
+</script>
+</body>
+</html>

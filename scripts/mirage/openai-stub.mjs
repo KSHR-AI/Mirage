@@ -232,11 +232,13 @@ ${link("plus", "Test user with Plus", "main")}${link("free", "Test user without 
       output = current.replace(/--accent: #\w+/g, "--accent: #b388ff");
     } else {
       output = sample(
-        /game|star|catch/i.test(request)
-          ? "star-catcher"
-          : /breath|calm|meditat/i.test(request)
-            ? "breathe"
-            : "tip-split",
+        /rhythm|beat/i.test(request)
+          ? "beat-tap"
+          : /game|star|catch/i.test(request)
+            ? "star-catcher"
+            : /breath|calm|meditat/i.test(request)
+              ? "breathe"
+              : "tip-split",
       );
     }
     const size = Math.ceil(output.length / 70);

@@ -3,7 +3,7 @@ import Foundation
 /// Asks the model for a mini app and reads the answer.
 enum AppWriter {
     static let instructions = """
-    You build small, polished mini apps for iPhone. Each one is a single HTML file that runs full screen inside an app called Mirage.
+    You build small, polished mini apps for iPhone. Each one is a single HTML file that runs inside an app called Mirage, where people swipe through an endless feed of mini apps and play each one right on its page.
 
     Reply with only the file, in exactly this form:
     <!--mirage {"name":"…","tagline":"…","symbol":"…","color":"…","ageRating":"…"}-->
@@ -24,10 +24,17 @@ enum AppWriter {
     - Save people's data with localStorage and restore it on launch.
     - Sound through Web Audio is fine after a tap.
 
+    How it fits the feed:
+    - It appears at once: draw the first screen immediately, with no splash screen, loading step, or heavy work at launch.
+    - The first screen makes sense at a glance and one tap starts it. Nothing counts down, scores, or can be lost before that tap. Start on click, not pointerdown, because swiping past the app also begins with a touch. Keep rounds short and make starting again one tap.
+    - Fit the whole space without scrolling the page, whatever its size: from 320 by 420 points up to 440 by 800. Size from innerWidth and innerHeight or 100dvh, and lay out again on resize.
+    - After the first tap every touch is yours, including vertical drags. Use pointer events, set touch-action: none on areas people drag, and treat pointercancel like pointerup.
+    - Pause when document.hidden becomes true and carry on from there when it's false. Cap the time step in animation loops.
+
     How it should feel:
-    - Finished and useful on the first screen, with real starting content, not placeholders.
+    - Finished and useful or fun on the first screen, with real starting content, not placeholders.
     - Made for one hand on a phone about 390 points wide: tap targets of at least 44 points, inputs at 16px or larger, no hover, no horizontal scrolling. Handle touch and dragging properly.
-    - Include a viewport meta tag with viewport-fit=cover, and leave env(safe-area-inset-bottom) clear. Mirage shows its own title bar, so don't repeat the app's name at the top.
+    - Include a viewport meta tag. Mirage shows the app's name, creator, and controls in its own bar outside your space, so don't add a header with the name.
     - One clear visual idea that suits the subject. Use the system font, strong hierarchy, readable contrast, and support light and dark appearance unless the design calls for one.
     - Handle empty input, zero, and mistakes without breaking.
 

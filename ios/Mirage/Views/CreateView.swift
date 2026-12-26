@@ -8,9 +8,9 @@ struct CreateView: View {
     @FocusState private var isWriting: Bool
 
     private static let ideas = [
-        "A tip splitter that remembers how my friends like to pay",
-        "A one-minute breathing guide for stressful moments",
         "A game where I catch falling stars in a basket",
+        "A rhythm game where I tap when two circles meet",
+        "A tip splitter that remembers how my friends like to pay",
     ]
 
     var body: some View {
@@ -27,7 +27,7 @@ struct CreateView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 Text("What do you want to make?").font(.largeTitle.bold())
-                TextField("A timer for my sourdough steps", text: $description, axis: .vertical)
+                TextField("A maze I trace with one finger", text: $description, axis: .vertical)
                     .lineLimit(5...10)
                     .focused($isWriting)
                     .padding(16)

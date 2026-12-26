@@ -1,6 +1,7 @@
 /**
  * Fills a local Mirage with test apps through the public API, signing in to
  * the stub the way the iOS app does. Usage: node scripts/mirage/seed.mjs
+ * Pass a number to add that many numbered copies, for testing a long feed.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -23,7 +24,7 @@ async function call(method, path, body, token) {
   return result;
 }
 
-export async function signIn() {
+export async function signIn(person) {
   const [verifier, pkce, state] = [secret(), secret(), secret()];
   const redirect = "http://127.0.0.1:9/auth/callback";
   const { nonce } = await call("POST", "challenge", {
@@ -41,7 +42,7 @@ export async function signIn() {
     nonce,
     code_challenge_method: "S256",
     code_challenge: hash(pkce),
-    choice: "plus",
+    choice: person,
   });
   const decided = await fetch(`${STUB}/api/accounts/decide?${query}`, {
     redirect: "manual",
@@ -70,13 +71,29 @@ export function readSample(name) {
   return { ...JSON.parse(meta), code };
 }
 
-for (const [creator, name] of [
+const SAMPLES = [
   ["marisol", "tip-split"],
   ["deskbreak", "breathe"],
+  ["bassline", "beat-tap"],
+  ["inkwell", "ink-trail"],
   ["pixelpat", "star-catcher"],
-]) {
-  const { token } = await signIn();
-  await call("PATCH", "me", { name: creator }, token);
-  const { app } = await call("POST", "apps", readSample(name), token);
-  console.log(`${app.name} by ${creator}: ${MIRAGE}/apps/${app.id}`);
+];
+
+const creators = [];
+for (const [name, file] of SAMPLES) {
+  const { token } = await signIn(name);
+  await call("PATCH", "me", { name }, token);
+  creators.push({ name, token, sample: readSample(file) });
 }
+
+async function post({ name, token, sample }, label) {
+  const draft = { ...sample, name: label ?? sample.name };
+  const { app } = await call("POST", "apps", draft, token);
+  console.log(`${app.name} by ${name}: ${MIRAGE}/apps/${app.id}`);
+}
+
+for (let copy = Number(process.argv[2] ?? 0); copy > 0; copy--) {
+  const creator = creators[copy % creators.length];
+  await post(creator, `${creator.sample.name} ${copy}`);
+}
+for (const creator of creators) await post(creator);

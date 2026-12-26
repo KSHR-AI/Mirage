@@ -1,7 +1,8 @@
 # Mirage for iOS
 
-Sign in with ChatGPT, describe an app, use it, and post it for others. Each
-generated app is one HTML file that runs in an isolated web view.
+An endless feed of mini apps you play right on the page. Sign in with ChatGPT,
+describe one, use it, and post it for others. Each generated app is one HTML
+file that runs in an isolated web view.
 
 - `ios/`: the SwiftUI app. `project.yml` generates the Xcode project.
 - `app/api/mirage/` and `app/apps/`: accounts, feed, posting, reports, and the
@@ -13,7 +14,7 @@ generated app is one HTML file that runs in an isolated web view.
 ```sh
 MIRAGE_DEV_OIDC_ISSUER=http://localhost:4010 pnpm dev   # server on :3000
 node scripts/mirage/openai-stub.mjs                     # test OpenAI on :4010
-node scripts/mirage/seed.mjs                            # optional sample feed
+node scripts/mirage/seed.mjs                            # optional sample feed; add 40 for a long one
 cd ios && xcodegen generate && open Mirage.xcodeproj
 ```
 
@@ -22,6 +23,28 @@ Debug builds use the server on `localhost:3000`. On the sign-in screen, turn on
 "usage limit", "not eligible", "unavailable", "cut off", or "refuse" in a
 description to see how the app handles each. Release builds contain neither the
 switch nor any local address.
+
+## How the feed works
+
+`FeedPager` decides what each touch does:
+
+- Until someone touches the current app, a vertical swipe anywhere moves on.
+- A tap, a hold, or a sideways drag starts playing. The app then gets every
+  touch on it, so a drag in a game never skips to the next one.
+- Mirage's bar sits below the app, never over it. A swipe on it, or its Next
+  button, always moves on, so no app can trap anyone.
+
+One app runs at a time. The next and previous ones are loaded, replaced by a
+picture, and taken out of the window, which suspends their scripts and sound.
+Anything further away is unloaded. Every one of them uses `MiniAppSandbox`.
+
+`Feed` shows posts the person hasn't seen, newest first. When those run out it
+says so once, then brings earlier ones back marked **Seen before**. Reported,
+blocked, removed, and hidden posts never return. **Browse** and `/apps` list
+every posted app.
+
+`AppWriter` tells the model what suits the feed: an instant first screen, one
+tap to start, no page scrolling, and any size from 320 by 420 points up.
 
 ## How sign-in works
 

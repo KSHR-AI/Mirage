@@ -121,3 +121,81 @@ struct ModelTests {
         #expect(ChatGPT.form(["b": "a+b&c=d e", "a": "1"]) == "a=1&b=a%2Bb%26c%3Dd%20e")
     }
 }
+
+struct FeedTests {
+    private let defaults = UserDefaults(suiteName: "feed-\(UUID())")!
+
+    private func app(_ number: Int, by creator: String = "c") -> PostedApp {
+        PostedApp(
+            id: "app\(number)", name: "App \(number)", tagline: "", symbol: "star.fill", color: "blue", ageRating: "4+",
+            creatorId: creator, creatorName: creator, createdAt: Double(number), updatedAt: Double(number)
+        )
+    }
+
+    /// A server with `apps`, newest first, in pages of three.
+    private func feed(_ apps: [PostedApp], history: History, blocks: BlockList = BlockList()) -> Feed {
+        Feed(blocks: blocks, history: history) { before in
+            let page = Array(apps.filter { $0.createdAt < before ?? .infinity }.prefix(3))
+            return MirageAPI.Page(apps: page, next: page.count == 3 ? page.last?.createdAt : nil)
+        }
+    }
+
+    private func walk(_ feed: Feed, _ steps: Int) async -> [String] {
+        var names: [String] = []
+        for _ in 0..<steps {
+            await feed.fill()
+            names.append(feed.current?.app.map { feed.current!.isRepeat ? "\($0.id) again" : $0.id } ?? "caught up")
+            feed.advance()
+        }
+        return names
+    }
+
+    @Test func showsNewPostsThenEarlierOnesMarked() async {
+        let feed = feed([app(4), app(3), app(2), app(1)], history: History(defaults: defaults))
+        #expect(await walk(feed, 11) == [
+            "app4", "app3", "app2", "app1", "caught up",
+            "app4 again", "app3 again", "app2 again", "app1 again", "app4 again", "app3 again",
+        ])
+    }
+
+    @Test func nextLaunchStartsWithWhatIsNew() async {
+        let history = History(defaults: defaults)
+        _ = await walk(feed([app(2), app(1)], history: history), 2)
+        let later = feed([app(3), app(2), app(1)], history: History(defaults: defaults))
+        #expect(await walk(later, 3) == ["app3", "caught up", "app2 again"])
+        // With nothing new, it opens on something to play rather than a notice.
+        let nothingNew = feed([app(3), app(2), app(1)], history: History(defaults: defaults))
+        #expect(await walk(nothingNew, 3) == ["app3 again", "app2 again", "app1 again"])
+    }
+
+    @Test func aSinglePostNeverEnds() async {
+        let feed = feed([app(1)], history: History(defaults: defaults))
+        #expect(await walk(feed, 4) == ["app1", "caught up", "app1 again", "app1 again"])
+    }
+
+    @Test func noPostsIsEmpty() async {
+        let feed = feed([], history: History(defaults: defaults))
+        await feed.fill()
+        #expect(feed.items.isEmpty && feed.hasLoaded)
+    }
+
+    @Test func reportedAndRemovedAppsNeverReturn() async {
+        let history = History(defaults: defaults)
+        let feed = feed([app(5), app(4), app(3), app(2), app(1)], history: history)
+        await feed.fill()
+        history.report("app5")
+        feed.applyFilters()
+        #expect(feed.current?.app?.id == "app4")
+        feed.remove("app3")
+        let names = await walk(feed, 15).joined(separator: " ")
+        #expect(!names.contains("app5"))
+        #expect(names.contains("app1 again"))
+    }
+
+    @Test func ownPostComesNext() async {
+        let feed = feed([app(2), app(1)], history: History(defaults: defaults))
+        await feed.fill()
+        feed.showNext(app(9))
+        #expect(await walk(feed, 3) == ["app2", "app9", "app1"])
+    }
+}

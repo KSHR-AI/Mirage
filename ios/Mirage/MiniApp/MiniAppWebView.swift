@@ -30,6 +30,7 @@ enum MiniAppStorage {
 ///   network request. Navigation, new windows, and downloads are refused.
 /// - WebRTC, which content policies don't cover in WebKit, is removed.
 /// - Camera, microphone, motion, and file requests are denied.
+/// - Outside a window it is suspended: no timers, drawing, or sound.
 @MainActor
 final class MiniAppSandbox: NSObject {
     static let scheme = "mirage-app"
@@ -54,18 +55,27 @@ final class MiniAppSandbox: NSObject {
     let webView: WKWebView
     private let page: URL
     private let onCrash: () -> Void
+    private var onLoad: (() -> Void)?
+    private static var rules: WKContentRuleList?
 
     /// Fails if the network rules can't be compiled, rather than run without them.
     static func open(code: String, storage: MiniAppStorage, onCrash: @escaping () -> Void) async throws -> MiniAppSandbox {
+        let rules = try await networkRules()
+        return MiniAppSandbox(code: code, storage: storage, rules: rules, onCrash: onCrash)
+    }
+
+    private static func networkRules() async throws -> WKContentRuleList {
+        if let rules { return rules }
         let blockNetwork = ["^https?://", "^wss?://", "^ftp://", "^file://"].map {
             ["trigger": ["url-filter": $0], "action": ["type": "block"]]
         }
         let json = String(decoding: try JSONSerialization.data(withJSONObject: blockNetwork), as: UTF8.self)
-        let rules = try await WKContentRuleListStore.default().compileContentRuleList(
+        let compiled = try await WKContentRuleListStore.default().compileContentRuleList(
             forIdentifier: "block-network", encodedContentRuleList: json
         )
-        guard let rules else { throw CocoaError(.featureUnsupported) }
-        return MiniAppSandbox(code: code, storage: storage, rules: rules, onCrash: onCrash)
+        guard let compiled else { throw CocoaError(.featureUnsupported) }
+        rules = compiled
+        return compiled
     }
 
     private init(code: String, storage: MiniAppStorage, rules: WKContentRuleList, onCrash: @escaping () -> Void) {
@@ -79,6 +89,8 @@ final class MiniAppSandbox: NSObject {
             WKUserScript(source: Self.removals, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         )
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.preferences.inactiveSchedulingPolicy = .suspend
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.allowsInlineMediaPlayback = true
         configuration.allowsAirPlayForMediaPlayback = false
         webView = WKWebView(frame: .zero, configuration: configuration)
@@ -97,6 +109,52 @@ final class MiniAppSandbox: NSObject {
 
     func restart() {
         webView.load(URLRequest(url: page))
+    }
+
+    /// Returns once the page has loaded and drawn, or after `limit`: an app
+    /// that never finishes must not hold anything up.
+    func waitUntilDrawn(limit: Duration = .seconds(4)) async {
+        await firstOf(limit) { done in
+            if self.webView.isLoading { self.onLoad = done } else { done() }
+        }
+        await waitForFrame()
+    }
+
+    func waitForFrame() async {
+        await firstOf(.milliseconds(500)) { done in
+            // Runs apart from the page's own scripts, which can't interfere.
+            self.webView.callAsyncJavaScript(
+                "await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))",
+                arguments: [:], in: nil, in: .defaultClient
+            ) { _ in done() }
+        }
+    }
+
+    func picture() async -> UIImage? {
+        var picture: UIImage?
+        await firstOf(.milliseconds(500)) { done in
+            self.webView.takeSnapshot(with: nil) { image, _ in
+                picture = image
+                done()
+            }
+        }
+        return picture
+    }
+
+    private func firstOf(_ limit: Duration, _ start: (@escaping () -> Void) -> Void) async {
+        await withCheckedContinuation { continuation in
+            var isDone = false
+            let done = {
+                guard !isDone else { return }
+                isDone = true
+                continuation.resume()
+            }
+            start(done)
+            Task {
+                try? await Task.sleep(for: limit)
+                done()
+            }
+        }
     }
 }
 
@@ -138,6 +196,11 @@ extension MiniAppSandbox: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         response.canShowMIMEType ? .allow : .cancel
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        onLoad?()
+        onLoad = nil
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
