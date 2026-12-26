@@ -1,0 +1,9 @@
+targets:
+  - name: mirage
+    platform: ios
+    bundleId: com.mirageml.mirage
+    displayName: Mirage
+    workingDirectory: ios
+    buildCommands:
+      - lim xcode build . --scheme Mirage --configuration Debug
+    serviceDependencies: [web, openai-stub]

@@ -1,0 +1,48 @@
+<!--mirage {"name":"One Minute Calm","tagline":"A slow breathing guide for busy moments","symbol":"leaf.fill","color":"teal","ageRating":"4+"}-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>One Minute Calm</title>
+<style>
+:root { --accent: #7fd6d0; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body { margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 40px 24px calc(36px + env(safe-area-inset-bottom)); background: #0d2b33; color: #eafaf8; font: 17px/1.4 -apple-system, sans-serif; text-align: center; }
+h1 { margin: 0; font-size: 30px; font-weight: 600; }
+p { margin: 6px 0 0; opacity: .7; }
+.stage { position: relative; width: 260px; height: 260px; display: grid; place-items: center; }
+.orb { position: absolute; inset: 0; border-radius: 50%; background: var(--accent); opacity: .9; transform: scale(.42); transition: transform 4s cubic-bezier(.4,0,.4,1); }
+.orb.big { transform: scale(1); }
+.stage span { position: relative; color: #0d2b33; font-size: 22px; font-weight: 700; }
+button { width: 100%; max-width: 320px; min-height: 54px; border: 0; border-radius: 27px; background: #eafaf8; color: #0d2b33; font: inherit; font-weight: 600; }
+</style>
+</head>
+<body>
+<header><h1 id="phase">Ready?</h1><p id="left">One minute, six slow breaths</p></header>
+<div class="stage"><div class="orb" id="orb"></div><span id="count"></span></div>
+<button id="go">Start</button>
+<script>
+const $ = (id) => document.getElementById(id);
+let timer = null, second = 0;
+function stop(title, note) {
+  clearInterval(timer); timer = null;
+  $("orb").classList.remove("big"); $("count").textContent = "";
+  $("phase").textContent = title; $("left").textContent = note; $("go").textContent = "Start";
+}
+function tick() {
+  if (second === 60) return stop("Nicely done", "Take that calm with you");
+  const step = second % 10;
+  const [name, size, end] = step < 4 ? ["Breathe in", true, 4] : step < 6 ? ["Hold", true, 6] : ["Breathe out", false, 10];
+  $("phase").textContent = name; $("orb").classList.toggle("big", size);
+  $("count").textContent = end - step; $("left").textContent = 60 - second + " seconds left";
+  second++;
+}
+$("go").onclick = () => {
+  if (timer) return stop("Paused", "Start again whenever you like");
+  second = 0; $("go").textContent = "Stop"; tick(); timer = setInterval(tick, 1000);
+};
+</script>
+</body>
+</html>
