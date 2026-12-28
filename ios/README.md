@@ -1,8 +1,13 @@
 # Mirage for iOS
 
-An endless feed of mini apps you play right on the page. Sign in with ChatGPT,
-describe one, use it, and post it for others. Each generated app is one HTML
-file that runs in an isolated web view.
+An endless feed of small games you play right on the page. It has two places:
+
+- **Feed**: swipe through full-screen games, like them, and share them by link.
+- **You**: describe a game and ChatGPT makes it with your own plan. Your games
+  and the ones you liked live here. Play them, change them, and share them.
+
+Each game is one HTML file that runs in an isolated web view. When adding
+something, choose the version with fewer things on screen.
 
 - `ios/`: the SwiftUI app. `project.yml` generates the Xcode project.
 - `app/api/mirage/` and `app/apps/`: accounts, feed, posting, reports, and the
@@ -21,7 +26,7 @@ cd ios && xcodegen generate && open Mirage.xcodeproj
 Debug builds use the server on `localhost:3000`. On the sign-in screen, turn on
 **Use local test accounts** for the stub, or leave it off for real ChatGPT. Put
 "usage limit", "not eligible", "unavailable", "cut off", or "refuse" in a
-description to see how the app handles each. Release builds contain neither the
+description to see how the app handles each, and "slowly" for a longer wait. Release builds contain neither the
 switch nor any local address.
 
 ## How the feed works
@@ -39,12 +44,25 @@ picture, and taken out of the window, which suspends their scripts and sound.
 Anything further away is unloaded. Every one of them uses `MiniAppSandbox`.
 
 `Feed` shows posts the person hasn't seen, newest first. When those run out it
-says so once, then brings earlier ones back marked **Seen before**. Reported,
-blocked, removed, and hidden posts never return. **Browse** and `/apps` list
-every posted app.
+says so once, then goes around again. Reported, blocked, removed, and hidden
+posts never return, and neither do versions made from them. `/apps` on the web
+lists every posted game.
 
-`AppWriter` tells the model what suits the feed: an instant first screen, one
-tap to start, no page scrolling, and any size from 320 by 420 points up.
+Likes are kept on the phone, so they work signed out and nobody else sees them.
+
+## How making works
+
+`Workshop` is one game being made or changed. `AppWriter` holds the prompt, which
+covers both the feed's rules (an instant first screen, one tap to start, any size
+from 320 by 520 points up) and how a game should look and feel.
+
+A game takes ChatGPT about three minutes, so `MakingView` is a small game of its
+own, and the person can go back to the feed meanwhile. `BackgroundTime` keeps the
+request alive when Mirage isn't on screen. If iOS cuts it off anyway, it starts
+over once. If Mirage is closed, the idea is kept for next time.
+
+Changing your own game updates it. Changing someone else's makes a new one that
+credits the original.
 
 ## How sign-in works
 
@@ -69,19 +87,28 @@ The API and `/apps` stay off in production until `MIRAGE_APP_SECRET` is set.
 
 ## Moderation
 
-Three reports from different people hide an app until someone reviews it. Apple
-expects a timely answer to reports, and nothing notifies you yet, so check daily:
+Three reports from different people hide an app until you look at it.
+Reports from people who aren't signed in count as one between
+them. Apple expects a timely answer to reports, and nothing notifies you yet, so
+check daily:
 
 ```sh
+# Recent reports, and everything hidden now
 curl https://mirageml.com/api/mirage/moderation \
+  -H "Authorization: Bearer $MIRAGE_ADMIN_TOKEN"
+# One app and its code, even a hidden one
+curl "https://mirageml.com/api/mirage/moderation?app=ID" \
   -H "Authorization: Bearer $MIRAGE_ADMIN_TOKEN"
 curl https://mirageml.com/api/mirage/moderation \
   -H "Authorization: Bearer $MIRAGE_ADMIN_TOKEN" \
   -d '{"appId":"ID","action":"remove"}'
 ```
 
-Actions are `hide`, `restore`, `remove`, and `ban`. A ban also removes
-everything that creator posted.
+- `hide` takes an app and everything made from it out of the feed.
+- `restore` brings them back.
+- `remove` deletes the app, and hides those made from it for a look.
+- `ban` also blocks its creator and deletes everything they posted. It works
+  from a report even if they deleted the app.
 
 ## TestFlight
 
@@ -97,3 +124,14 @@ lim xcode build ios --scheme Mirage --configuration Release --sdk iphoneos \
 
 The App ID needs the Associated Domains capability, and the server must be live
 first: release builds always use mirageml.com.
+
+For App Privacy in App Store Connect, declare User ID and Other User Content,
+both linked to the person, for app functionality, with no tracking.
+`PrivacyInfo.xcprivacy` says the same. The app uses only Apple's encryption, so
+export compliance is answered in `Info.plist`.
+
+What to ask testers:
+
+> Play a few games, like one, then open You and describe your own. You need
+> ChatGPT Plus or Pro to make games; playing needs nothing. Change your game,
+> undo it, share it, and send someone the link. Tell us where you hesitated.
