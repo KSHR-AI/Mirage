@@ -1,0 +1,77 @@
+<!--mirage {"name":"Neon Taxi","tagline":"Weave through midnight traffic","symbol":"car.fill","color":"purple","ageRating":"4+"}-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Night shift</title>
+<style>
+:root { --accent: #ffdd33; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+html, body { height: 100%; margin: 0; overflow: hidden; color: #fff; font: 600 17px/1.35 -apple-system, sans-serif; touch-action: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+#score { position: fixed; top: calc(env(safe-area-inset-top) + 14px); left: 0; right: 0; text-align: center; font: 900 60px/1 ui-rounded, -apple-system, sans-serif; pointer-events: none; transition: transform .16s; }
+#menu { position: fixed; inset: 0 24px 12vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; pointer-events: none; transition: opacity .2s; }
+#menu.off { opacity: 0; }
+#big { font: 900 44px/1.05 ui-rounded, -apple-system, sans-serif; }
+#go { margin-top: 14px; padding: 16px 34px; border-radius: 40px; background: var(--accent); color: #14102a; font-weight: 800; font-size: 19px; animation: bob 1.4s ease-in-out infinite; }
+@keyframes bob { 50% { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { #go { animation: none; } }
+body { background: #12062e; } #score { text-shadow: 0 0 24px #ff3dc8; } #big { text-shadow: 0 0 30px #ff3dc8; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="score"></div>
+<div id="menu"><div id="big">Night shift</div><div id="tip">Tap left or right to change lanes</div><div id="go">Play</div></div>
+<script>
+let lane = 1, x = 0, cars = [], road = 0, wait = 0, speed = 0, lean = 0, trail = [];
+const hues = ["#ff3dc8", "#3dd6ff", "#8d5bff", "#5dffb0"], windows = Array.from({ length: 90 }, () => [Math.random(), Math.random(), Math.random()]);
+const lanes = (i, k = 1) => w / 2 + (i - 1) * w * .27 * k;
+function start() { lane = 1; cars = []; wait = .9; speed = 1; trail = []; }
+addEventListener("pointerdown", (e) => { if (!on) return; const to = Math.max(0, Math.min(2, lane + (e.clientX < w / 2 ? -1 : 1))); if (to !== lane) { lane = to; note(330 + to * 60, .12, "square"); } });
+function car(cx, cy, s, color, taxi) {
+  g.save(); g.translate(cx, cy); g.scale(s, s); if (taxi) g.rotate(lean);
+  g.shadowColor = color; g.shadowBlur = 34; g.fillStyle = color; g.beginPath(); g.roundRect(-29, -48, 58, 96, 17); g.fill(); g.shadowBlur = 0;
+  g.fillStyle = "#0c0620"; g.beginPath(); g.roundRect(-21, -25, 42, 24, 8); g.fill(); g.beginPath(); g.roundRect(-21, 18, 42, 14, 6); g.fill();
+  g.fillStyle = taxi ? "#ff2d55" : "#fff"; for (const q of [-21, 10]) { g.beginPath(); g.roundRect(q, taxi ? 41 : 40, 11, 6, 3); g.fill(); }
+  if (taxi) { g.fillStyle = "#fff"; g.beginPath(); g.roundRect(-13, 2, 26, 11, 4); g.fill(); g.fillStyle = "#12062e"; g.font = "900 8px -apple-system"; g.textAlign = "center"; g.fillText("TAXI", 0, 10.5); }
+  g.restore();
+}
+function draw(dt, t) {
+  const top = h * .3, b = g.createLinearGradient(0, 0, 0, h); b.addColorStop(0, "#1a0840"); b.addColorStop(.3, "#6a1b8f"); b.addColorStop(.31, "#1a0b3c"); b.addColorStop(1, "#0b0420"); g.fillStyle = b; g.fillRect(-30, -30, w + 60, h + 60);
+  const sun = g.createLinearGradient(0, top - 120, 0, top); sun.addColorStop(0, "#ffdd33"); sun.addColorStop(1, "#ff3d8b"); g.fillStyle = sun; g.beginPath(); g.arc(w / 2, top, 92, Math.PI, 0); g.fill();
+  for (let i = 0; i < 9; i++) { const bw = w / 8, bh = 40 + ((i * 53) % 90), bx = i * bw - 20; if (Math.abs(bx + bw / 2 - w / 2) < 60) continue; g.fillStyle = "#1c0a42"; g.fillRect(bx, top - bh, bw - 4, bh + 1); }
+  for (const [a, y, z] of windows) { const bx = a * w; if (Math.abs(bx - w / 2) < 100) continue; g.globalAlpha = .3 + z * .6; g.fillStyle = z > .5 ? "#ffdd33" : "#3dd6ff"; g.fillRect(bx, top - 6 - y * 34, 2.5, 4); } g.globalAlpha = 1;
+  const go = on ? 1 + points * .028 : .6; road = (road + dt * go * .9) % 1;
+  g.strokeStyle = "#ff3dc8"; g.lineWidth = 3; g.shadowColor = "#ff3dc8"; g.shadowBlur = 16; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(w / 2 + s * w * .09, top); g.lineTo(w / 2 + s * w * .62, h + 20); g.stroke(); } g.shadowBlur = 0;
+  for (let i = 0; i < 9; i++) { const k = ((i + road) / 9) ** 2, k2 = ((i + road + .45) / 9) ** 2, y = top + (h - top) * k, y2 = top + (h - top) * k2; g.strokeStyle = "#ffffff" + (k > .5 ? "aa" : "55"); g.lineWidth = 1 + k * 6; for (const s of [-.5, .5]) { g.beginPath(); g.moveTo(w / 2 + s * w * (.06 + .21 * k * 1.27), y); g.lineTo(w / 2 + s * w * (.06 + .21 * k2 * 1.27), y2); g.stroke(); } }
+  const cy = h - 170; if (!on && !endedAt) lane = Math.round(1 + Math.sin(t * .9)); const want = lanes(lane); lean += ((want - x) * .004 - lean) * Math.min(1, dt * 14); x += (want - x) * Math.min(1, dt * 13);
+  if ((wait -= dt * go) <= 0) { const free = Math.floor(Math.random() * 3); for (let i = 0; i < 3; i++) if (i !== free && (i === (free + 1) % 3 || points > 6 && Math.random() < .5)) cars.push({ lane: i, z: 0, color: hues[Math.floor(Math.random() * 4)], first: i === (free + 1) % 3 }); wait = 1.05; }
+  for (const q of cars) {
+    q.z += dt * go * .62; const k = q.z ** 2, y = top + (cy - top) * k * 1.0; car(lanes(q.lane, .24 + .76 * k), y, .12 + .88 * k, q.color);
+    if (on && y > cy - 74 && y < cy + 70 && Math.abs(lanes(q.lane) - x) < 50) { burst(x, cy - 30, "#ffdd33", 40); finish(points + (points === 1 ? " car passed" : " cars passed")); cars = []; break; }
+    if (y > cy + 80 && !q.past) { q.past = 1; if (on && q.first) { add(); note(700, .08); } }
+  }
+  cars = cars.filter((q) => q.z < 1.5);
+  if (!on && !endedAt) cars = cars.filter((q) => q.lane !== lane || q.z < .7);
+  const glow = g.createLinearGradient(0, cy - 230, 0, cy - 40); glow.addColorStop(0, "#fff7c000"); glow.addColorStop(1, "#fff7c055"); g.fillStyle = glow; g.beginPath(); g.moveTo(x - 18, cy - 44); g.lineTo(x - 66, cy - 230); g.lineTo(x + 66, cy - 230); g.lineTo(x + 18, cy - 44); g.fill();
+  car(x, cy, 1, "#ffc800", true);
+}
+const $ = (id) => document.getElementById(id), c = $("c"), g = c.getContext("2d"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let w, h, on = false, last = 0, shake = 0, bits = [], points = 0, endedAt = 0, audio;
+function size() { const d = devicePixelRatio || 1; w = innerWidth; h = innerHeight; c.width = w * d; c.height = h * d; g.setTransform(d, 0, 0, d, 0, 0); }
+addEventListener("resize", size); size();
+function note(f, long = .2, type = "triangle") { if (!audio) return; const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime; o.type = type; o.frequency.value = f; v.gain.setValueAtTime(.18, t); v.gain.exponentialRampToValueAtTime(.001, t + long); o.connect(v).connect(audio.destination); o.start(); o.stop(t + long); }
+function burst(x, y, color, n = 16) { for (let i = 0; i < (calm ? 4 : n); i++) { const a = Math.random() * 7, s = 60 + Math.random() * 220; bits.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, color }); } }
+function drawBits(dt) { for (const b of bits) { b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 420 * dt; b.life -= dt * 1.7; g.globalAlpha = Math.max(0, b.life); g.fillStyle = b.color; g.beginPath(); g.arc(b.x, b.y, 4.5 * Math.max(0, b.life) + 1, 0, 7); g.fill(); } g.globalAlpha = 1; bits = bits.filter((b) => b.life > 0); }
+function add(n = 1) { points += n; $("score").textContent = points; if (!calm) { $("score").style.transform = "scale(1.25)"; setTimeout(() => $("score").style.transform = "", 90); } }
+function begin() { audio ??= new AudioContext(); audio.resume(); points = 0; $("score").textContent = 0; $("menu").className = "off"; on = true; start(); }
+function finish(text) { on = false; endedAt = performance.now(); shake = 1; note(110, .5, "sawtooth"); const best = Math.max(points, +(localStorage.getItem("best") || 0)); localStorage.setItem("best", best); $("big").textContent = text; $("tip").textContent = "Best " + best; $("go").textContent = "Play again"; $("menu").className = ""; }
+// The tap that ends a round does not start the next one.
+addEventListener("click", () => { if (!on && performance.now() - endedAt > 500) begin(); });
+function frame(now) { const dt = Math.min(.04, (now - last) / 1000); last = now; shake = Math.max(0, shake - dt * 3); g.save(); if (!calm) g.translate((Math.random() - .5) * 22 * shake, (Math.random() - .5) * 22 * shake); draw(dt, now / 1000); drawBits(dt); g.restore(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

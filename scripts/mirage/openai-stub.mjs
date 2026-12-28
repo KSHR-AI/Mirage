@@ -9,7 +9,7 @@
  * https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations
  *
  * Words in a prompt trigger failures: "usage limit", "not eligible",
- * "unavailable", "cut off", and "refuse".
+ * "unavailable", "cut off", and "refuse". "slowly" makes it take longer.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -229,16 +229,27 @@ ${link("plus", "Test user with Plus", "main")}${link("free", "Test user without 
     if (/refuse/i.test(request)) {
       output = "I can’t help make that. Try describing a different app.";
     } else if (current) {
-      output = current.replace(/--accent: #\w+/g, "--accent: #b388ff");
+      output = current
+        .replace(/--accent: #\w+/g, "--accent: #b388ff")
+        .replace("</style>", "canvas { filter: hue-rotate(65deg); }\n</style>");
+      if (/^Remix/.test(request))
+        output = output.replace(
+          /"name":"([^"]{1,22})[^"]*"/,
+          '"name":"$1 Turbo"',
+        );
     } else {
       output = sample(
         /rhythm|beat/i.test(request)
           ? "beat-tap"
-          : /game|star|catch/i.test(request)
-            ? "star-catcher"
-            : /breath|calm|meditat/i.test(request)
-              ? "breathe"
-              : "tip-split",
+          : /stack|tower|pancake/i.test(request)
+            ? "pancake-tower"
+            : /taxi|traffic|drive/i.test(request)
+              ? "neon-taxi"
+              : /game|star|catch/i.test(request)
+                ? "star-catcher"
+                : /breath|calm|meditat/i.test(request)
+                  ? "breathe"
+                  : "tip-split",
       );
     }
     const size = Math.ceil(output.length / 70);
@@ -249,7 +260,7 @@ ${link("plus", "Test user with Plus", "main")}${link("free", "Test user without 
       send("response.output_text.delta", {
         delta: output.slice(at, at + size),
       });
-      await sleep(chunkDelay);
+      await sleep(/slowly/i.test(request) ? chunkDelay * 8 : chunkDelay);
     }
     send("response.completed", { response: { status: "completed" } });
     response.end();

@@ -77,6 +77,8 @@ const SAMPLES = [
   ["bassline", "beat-tap"],
   ["inkwell", "ink-trail"],
   ["pixelpat", "star-catcher"],
+  ["nightowl", "neon-taxi"],
+  ["syrupking", "pancake-tower"],
 ];
 
 const creators = [];

@@ -9,7 +9,7 @@
 :root { --accent: #1f8a3d; --bg: #f4f6f3; --card: #fff; --ink: #15201a; --soft: #5b6a61; --line: #dfe5df; color-scheme: light dark; }
 @media (prefers-color-scheme: dark) { :root { --accent: #4cc26d; --bg: #0f1411; --card: #1a211d; --ink: #eef4ef; --soft: #9aaba0; --line: #2b352f; } }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-body { margin: 0; padding: 20px 20px calc(24px + env(safe-area-inset-bottom)); background: var(--bg); color: var(--ink); font: 17px/1.4 -apple-system, sans-serif; }
+body { margin: 0; padding: calc(env(safe-area-inset-top) + 16px) 20px 24px; background: var(--bg); color: var(--ink); font: 17px/1.4 -apple-system, sans-serif; }
 label, .label { display: block; margin: 0 0 8px; color: var(--soft); font-size: 15px; }
 .amount { display: flex; align-items: baseline; gap: 4px; font-size: 52px; font-weight: 700; }
 .amount input { width: 100%; border: 0; outline: 0; background: none; color: inherit; font: inherit; padding: 0; }
