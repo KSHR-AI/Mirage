@@ -27,12 +27,12 @@ export function POST(
       throw new Failure(400, "bad-request", "Choose a reason.");
     }
     const account = await optionalAccount(context);
-    const reporter = account?.person ?? networkKey(context);
-    await limitRate(context.kv, "report", reporter);
+    const key = account?.person ?? networkKey(context);
+    await limitRate(context.kv, "report", key);
     const found = await reportApp(
       context.kv,
       (await params).id,
-      reporter,
+      { key, isSignedIn: account !== null },
       reason as ReportReason | "blocked-creator",
       typeof note === "string" ? note.slice(0, LIMITS.note) : "",
     );

@@ -2,6 +2,7 @@ import {
   deleteOwnApp,
   getAppWithCode,
   updateApp,
+  type NotOwned,
 } from "../../../../apps/catalog";
 import { reviewDraft } from "../../../../apps/filter";
 import {
@@ -18,6 +19,15 @@ type Params = { params: Promise<{ id: string }> };
 
 const missing = () =>
   new Failure(404, "not-found", "This app isn’t on Mirage anymore.");
+
+const refusal = (why: NotOwned) =>
+  why === "not-found"
+    ? missing()
+    : new Failure(
+        403,
+        why,
+        "Another account shared this game. Sign in to that one to change it.",
+      );
 
 export function GET(request: Request, { params }: Params) {
   return handle(request, async ({ kv }) => {
@@ -36,7 +46,7 @@ export function PUT(request: Request, { params }: Params) {
     if (problem) throw new Failure(422, problem.error, problem.message);
     await limitRate(context.kv, "publish", account.person);
     const app = await updateApp(context.kv, account, (await params).id, draft);
-    if (!app) throw missing();
+    if (typeof app === "string") throw refusal(app);
     return ok({ app });
   });
 }
@@ -44,9 +54,8 @@ export function PUT(request: Request, { params }: Params) {
 export function DELETE(request: Request, { params }: Params) {
   return handle(request, async (context) => {
     const account = await requireAccount(context);
-    if (!(await deleteOwnApp(context.kv, account, (await params).id))) {
-      throw missing();
-    }
+    const problem = await deleteOwnApp(context.kv, account, (await params).id);
+    if (problem) throw refusal(problem);
     return ok({});
   });
 }

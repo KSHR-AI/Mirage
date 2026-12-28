@@ -11,9 +11,9 @@ export default function PrivacyPage() {
       <p>This covers the Mirage app for iPhone and the pages under /apps.</p>
       <h2>What stays on your iPhone</h2>
       <p>
-        Your ChatGPT sign-in, email address, drafts, and list of blocked
-        creators. What you type into a mini app also stays on your iPhone: mini
-        apps can’t reach the internet.
+        Your ChatGPT sign-in, email address, drafts, the games you’ve seen and
+        liked, and the creators you’ve blocked. What you type into a mini app
+        also stays on your iPhone: mini apps can’t reach the internet.
       </p>
       <h2>What goes to OpenAI</h2>
       <p>
@@ -44,9 +44,10 @@ export default function PrivacyPage() {
       <p>Mirage has no ads and doesn’t sell or share data for advertising.</p>
       <h2>Deleting your data</h2>
       <p>
-        In Mirage, open You, then Settings, then Delete account. That removes
-        your account and every app you posted. If an account was banned, we keep
-        its scrambled ID so the ban holds.
+        In Mirage, open You, then the … menu, then Delete account. That removes
+        your account and every app you posted. We keep its scrambled ID with any
+        reports about your apps for up to 180 days, and for as long as a ban
+        lasts, so nobody can dodge a review by starting over.
       </p>
       <h2>Questions</h2>
       <p>

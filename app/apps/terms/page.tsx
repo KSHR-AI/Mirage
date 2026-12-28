@@ -31,9 +31,11 @@ export default function TermsPage() {
       <h2>Your apps</h2>
       <p>
         You keep what you make. Posting it lets Mirage show it and lets anyone
-        use it in Mirage until you delete it. Apps are made with AI and can be
-        wrong, so don’t rely on them for medical, legal, financial, or safety
-        decisions.
+        use it in Mirage until you delete it. It also lets anyone remix it: make
+        a new version that credits yours. Remixes other people posted stay up if
+        you delete the original, without your name. Apps are made with AI and
+        can be wrong, so don’t rely on them for medical, legal, financial, or
+        safety decisions.
       </p>
       <h2>Report a problem</h2>
       <p>

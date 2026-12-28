@@ -21,7 +21,20 @@ async function load({ params }: Props) {
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const app = await load(props);
-  return { title: `${app.name} on Mirage`, description: app.tagline };
+  const title = `${app.name} on Mirage`;
+  const description = app.tagline;
+  return {
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      siteName: "Mirage",
+      type: "website",
+      url: `/apps/${app.id}`,
+    },
+    twitter: { card: "summary_large_image", title, description },
+  };
 }
 
 /** Describes one mini app. Its code runs only inside the iOS app's sandbox. */

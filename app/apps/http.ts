@@ -109,9 +109,18 @@ export async function requireAccount(context: Context): Promise<Account> {
   return account;
 }
 
+/** An IPv6 connection has countless addresses, so only its /48 counts. */
+function network(ip: string) {
+  if (!ip.includes(":") || ip.includes(".")) return ip;
+  const groups = ip.split("::")[0].split(":");
+  return [0, 1, 2]
+    .map((i) => parseInt(groups[i] || "0", 16).toString(16))
+    .join(":");
+}
+
 /** An anonymous key for the caller's network. The address is not stored. */
 export function networkKey({ secret, request }: Context) {
-  return keyedHash(secret, "network", clientIp(request.headers));
+  return keyedHash(secret, "network", network(clientIp(request.headers)));
 }
 
 export async function limitRate(
@@ -132,7 +141,8 @@ export async function limitRate(
 /** Maintainer routes exist only when `MIRAGE_ADMIN_TOKEN` is set. */
 export function requireMaintainer(request: Request) {
   const expected = Buffer.from(process.env.MIRAGE_ADMIN_TOKEN ?? "");
-  const actual = Buffer.from(bearer(request) ?? "");
+  const header = request.headers.get("authorization") ?? "";
+  const actual = Buffer.from(/^Bearer (\S+)$/.exec(header)?.[1] ?? "");
   if (
     expected.length < 32 ||
     expected.length !== actual.length ||

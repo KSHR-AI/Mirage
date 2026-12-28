@@ -1,5 +1,7 @@
 import {
   MODERATION_ACTIONS,
+  inspectApp,
+  listHidden,
   listReports,
   moderate,
   type ModerationAction,
@@ -12,11 +14,20 @@ import {
   requireMaintainer,
 } from "../../../apps/http";
 
-/** Lists recent reports for maintainers. */
+/**
+ * Lists recent reports and hidden apps for maintainers. `?app=ID` returns one
+ * app with its code, even a hidden one.
+ */
 export function GET(request: Request) {
   return handle(request, async ({ kv }) => {
     requireMaintainer(request);
-    return ok({ reports: await listReports(kv) });
+    const id = new URL(request.url).searchParams.get("app");
+    if (id !== null) {
+      const app = await inspectApp(kv, id);
+      if (!app) throw new Failure(404, "not-found", "No such app.");
+      return ok({ app });
+    }
+    return ok({ reports: await listReports(kv), hidden: await listHidden(kv) });
   });
 }
 

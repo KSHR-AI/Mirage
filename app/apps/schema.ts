@@ -57,6 +57,12 @@ export const SYMBOLS = [
   "wrench.and.screwdriver.fill",
   "atom",
   "waveform",
+  "fish.fill",
+  "hare.fill",
+  "bird.fill",
+  "snowflake",
+  "flag.checkered",
+  "square.stack.3d.up.fill",
 ] as const;
 
 export const COLORS = [
@@ -103,6 +109,17 @@ export type AppSummary = {
   creatorName: string;
   createdAt: number;
   updatedAt: number;
+  remixOf: RemixCredit | null;
+};
+
+/** `original` is null once the original was deleted or hidden. */
+export type RemixCredit = {
+  original: {
+    id: string;
+    name: string;
+    creatorId: string;
+    creatorName: string;
+  } | null;
 };
 
 export type AppDraft = Pick<

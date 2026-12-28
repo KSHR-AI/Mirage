@@ -103,18 +103,58 @@ export function hasBlockedText(text: string) {
     BLOCKED_WORDS.includes(word) ||
     BLOCKED_STEMS.some((stem) => word.startsWith(stem));
   if (plain.some(blocked) || folded.some(blocked)) return true;
+  if (hasBlockedPhrase(text)) return true;
   const sentence = ` ${folded.join(" ")} `;
-  if (BLOCKED_PHRASES.some((phrase) => sentence.includes(` ${phrase} `)))
-    return true;
   // "f u c k": join runs of single letters and look again.
   const spaced = sentence.match(/(?: \p{L}(?= )){3,}/gu) ?? [];
   return spaced.some((run) => blocked(run.replaceAll(" ", "")));
 }
 
+/**
+ * What the page shows without running, such as headings and buttons. Reads
+ * once from start to end, so no input can make it slow.
+ */
+function visibleText(code: string) {
+  const lower = code.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  let text = "";
+  let from = 0;
+  for (;;) {
+    const tag = code.indexOf("<", from);
+    text += code.slice(from, tag < 0 ? undefined : tag) + " ";
+    if (tag < 0) return text;
+    const hidden = ["script", "style"].find((name) =>
+      lower.startsWith(`<${name}`, tag),
+    );
+    const last = hidden ? lower.indexOf(`</${hidden}`, tag) : tag;
+    const end = last < 0 ? -1 : code.indexOf(">", last);
+    if (end < 0) return text;
+    from = end + 1;
+  }
+}
+
+/**
+ * The words in a program. It has its own look: `x * x * x`, `$pic`, and
+ * `// XXX` say nothing rude, so single letters and symbols are left alone.
+ */
+function hasBlockedCode(code: string) {
+  const words = code.toLowerCase().split(/[^a-z0-9]+/);
+  return [...words, ...words.map(unleet)].some(
+    (word) =>
+      word !== "xxx" &&
+      (BLOCKED_WORDS.includes(word) ||
+        BLOCKED_STEMS.some((stem) => word.startsWith(stem))),
+  );
+}
+
+const hasBlockedPhrase = (text: string) => {
+  const sentence = ` ${words(text).map(unleet).join(" ")} `;
+  return BLOCKED_PHRASES.some((phrase) => sentence.includes(` ${phrase} `));
+};
+
 const CODE_RULES: { pattern: RegExp; message: string }[] = [
   {
     pattern:
-      /\b(?:src|href|poster|action)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\/|@import\b/i,
+      /\b(?:src|href|poster|action)\s*=\s*(?:["']\s*)?(?:https?:)?\/\/|url\(\s*(?:["']\s*)?(?:https?:)?\/\/|@import\b/i,
     message:
       "This app loads something from the internet, which mini apps can’t do. Ask for a version with everything built in.",
   },
@@ -134,14 +174,18 @@ const CODE_RULES: { pattern: RegExp; message: string }[] = [
   },
   {
     pattern:
-      /data:(?:image\/(?!svg\+xml)|video\/|application\/)|[A-Za-z0-9+/]{4000}/i,
+      /data:(?:image\/(?!svg\+xml)|video\/|application\/)|(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{4000}/i,
     message:
       "This app includes an embedded picture or file, which can’t be checked. Ask for drawn graphics instead.",
   },
 ];
 
 export function reviewDraft(draft: AppDraft): Invalid | null {
-  if ([draft.name, draft.tagline, draft.code].some(hasBlockedText)) {
+  if (
+    [draft.name, draft.tagline, visibleText(draft.code)].some(hasBlockedText) ||
+    hasBlockedCode(draft.code) ||
+    hasBlockedPhrase(draft.code)
+  ) {
     return {
       error: "blocked-content",
       message:
