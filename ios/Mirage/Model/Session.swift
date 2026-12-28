@@ -26,7 +26,8 @@ final class Session {
         if !UserDefaults.standard.bool(forKey: "hasLaunched") {
             UserDefaults.standard.set(true, forKey: "hasLaunched")
             try? stored.write(nil)
-            Task { [chatGPT] in await chatGPT.signOut() }
+            let old = chatGPT.signOut()
+            Task { [chatGPT] in await chatGPT.revoke(old) }
             status = .signedOut
             return
         }
@@ -43,22 +44,15 @@ final class Session {
 
     var api: MirageAPI { MirageAPI(token: token) }
     var isSignedIn: Bool { status == .signedIn }
-    var lastEmail: String? { chatGPT.registration?.email }
     var hasSignedInBefore: Bool { chatGPT.registration != nil }
 
-    var model: AIModel? {
-        let chosen = UserDefaults.standard.string(forKey: "model")
-        return models.first { $0.slug == chosen } ?? models.first
-    }
-
-    func choose(_ model: AIModel) {
-        UserDefaults.standard.set(model.slug, forKey: "model")
-        models = models
-    }
+    /// OpenAI lists the one it recommends first.
+    var model: AIModel? { models.first }
 
     /// - Parameter askAgain: Shows ChatGPT's permission screen again, for
     ///   someone who turned plan sharing off.
-    func signIn(askAgain: Bool = false) async {
+    /// - Parameter asNew: Lets someone choose another ChatGPT account.
+    func signIn(askAgain: Bool = false, asNew: Bool = false) async {
         guard status != .signingIn else { return }
         let before = status
         status = .signingIn
@@ -66,7 +60,7 @@ final class Session {
         do {
             let verifier = Secrets.random()
             let challenge = try await MirageAPI().challenge(verifierHash: Secrets.sha256(verifier))
-            let credentials = try await chatGPT.signIn(nonce: challenge.nonce, askAgain: askAgain)
+            let credentials = try await chatGPT.signIn(nonce: challenge.nonce, askAgain: askAgain, asNew: asNew)
             let session = try await MirageAPI().openSession(idToken: credentials.idToken, verifier: verifier)
             try chatGPT.keep(credentials)
             try stored.write(Saved(token: session.token, account: session.account))
@@ -91,23 +85,22 @@ final class Session {
         }
     }
 
-    func useDifferentAccount() async {
-        chatGPT.forgetRegistration()
-        await signIn()
-    }
-
+    /// Everything on this iPhone goes first, so a slow network can't leave
+    /// tokens behind or end a sign-in made right after.
     func signOut() async {
         let api = api
+        let old = chatGPT.signOut()
         forget()
         try? await api.closeSession()
-        await chatGPT.signOut()
+        await chatGPT.revoke(old)
     }
 
     func deleteAccount() async throws {
         try await api.deleteAccount()
-        chatGPT.forgetRegistration()
+        let old = chatGPT.signOut()
+        if let old { chatGPT.forgetRegistration(old.clientID) }
         forget()
-        await chatGPT.signOut()
+        await chatGPT.revoke(old)
     }
 
     /// ChatGPT or Mirage no longer accepts this sign-in.

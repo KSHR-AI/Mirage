@@ -52,7 +52,18 @@ final class MiniAppSandbox: NSObject {
     }
     """
 
-    let webView: WKWebView
+    /// iOS sends a click only where an element is listening for one, which would
+    /// leave a game that listens to the whole window waiting forever.
+    private static let clickable = """
+    const style = document.createElement("style");
+    style.textContent = ":root { -webkit-tap-highlight-color: transparent; }";
+    document.documentElement.append(style);
+    document.body.addEventListener("click", () => {});
+    """
+
+    let webView: AppWebView
+    /// The app keeps its own controls clear of the clock.
+    let isFullBleed: Bool
     private let page: URL
     private let onCrash: () -> Void
     private var onLoad: (() -> Void)?
@@ -81,6 +92,7 @@ final class MiniAppSandbox: NSObject {
     private init(code: String, storage: MiniAppStorage, rules: WKContentRuleList, onCrash: @escaping () -> Void) {
         page = URL(string: "\(Self.scheme)://\(storage.id.uuidString.lowercased())/")!
         self.onCrash = onCrash
+        isFullBleed = code.contains("safe-area-inset-top") && code.contains("viewport-fit=cover")
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: storage.id)
         configuration.setURLSchemeHandler(PageHandler(page: page, code: code), forURLScheme: Self.scheme)
@@ -88,18 +100,21 @@ final class MiniAppSandbox: NSObject {
         configuration.userContentController.addUserScript(
             WKUserScript(source: Self.removals, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         )
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: Self.clickable, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
+        )
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.preferences.inactiveSchedulingPolicy = .suspend
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.allowsInlineMediaPlayback = true
         configuration.allowsAirPlayForMediaPlayback = false
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView = AppWebView(frame: .zero, configuration: configuration)
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsLinkPreview = false
         webView.isOpaque = false
-        webView.backgroundColor = .systemBackground
+        webView.backgroundColor = Theme.inkUI
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         #if DEBUG
         webView.isInspectable = true
@@ -120,14 +135,20 @@ final class MiniAppSandbox: NSObject {
         await waitForFrame()
     }
 
-    func waitForFrame() async {
+    /// Returns false for a page that isn't drawing, such as one covered up.
+    @discardableResult func waitForFrame() async -> Bool {
+        var isDrawn = false
         await firstOf(.milliseconds(500)) { done in
             // Runs apart from the page's own scripts, which can't interfere.
             self.webView.callAsyncJavaScript(
                 "await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))",
                 arguments: [:], in: nil, in: .defaultClient
-            ) { _ in done() }
+            ) { _ in
+                isDrawn = true
+                done()
+            }
         }
+        return isDrawn
     }
 
     func picture() async -> UIImage? {
@@ -156,6 +177,13 @@ final class MiniAppSandbox: NSObject {
             }
         }
     }
+}
+
+/// Tells the page about the clock's area by a fixed amount. iOS would change it
+/// while the feed moves, and the page would lay itself out again.
+final class AppWebView: WKWebView {
+    var topInset: CGFloat = 0 { didSet { if topInset != oldValue { safeAreaInsetsDidChange() } } }
+    override var safeAreaInsets: UIEdgeInsets { UIEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0) }
 }
 
 /// Serves one document and nothing else.
@@ -222,52 +250,142 @@ extension MiniAppSandbox: WKNavigationDelegate, WKUIDelegate {
     ) async -> [URL]? { nil }
 }
 
-/// A running mini app, with its loading and stopped states.
+/// A draft, running.
 struct MiniAppView: View {
     let code: String
     let storage: MiniAppStorage
+    let topInset: CGFloat
+    let thumbnail: String
+    let isPaused: Bool
+    /// Just made, so it opens out of the ring that was making it.
+    let isNew: Bool
+    /// Where the ring was during the wait.
+    let ring: CGPoint?
+    /// Height of what sits below, so the ring stays where it was.
+    let below: CGFloat
+    let onReady: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var opensFromRing = false
+    @State private var still: UIImage?
     @State private var sandbox: MiniAppSandbox?
     @State private var hasStopped = false
+    @State private var isReady = false
+    @State private var isRingHome = false
 
     var body: some View {
         ZStack {
             if hasStopped {
-                ContentUnavailableView {
-                    Label("This app stopped", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text("It may have used too much memory.")
-                } actions: {
+                Notice(symbol: "exclamationmark.triangle.fill", title: "This one stopped", text: "It may have used too much memory.") {
                     Button("Restart") {
                         hasStopped = false
                         sandbox?.restart()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PillButton())
                 }
             } else if let sandbox {
-                WebViewHost(webView: sandbox.webView).ignoresSafeArea(edges: .bottom)
-            } else {
-                ProgressView()
+                WebViewHost(
+                    webView: sandbox.webView, topInset: sandbox.isFullBleed ? topInset : 0, isAway: still != nil,
+                    isShown: isReady, opensFromRing: opensFromRing, below: below
+                )
+                .overlay { if let still { Image(uiImage: still).resizable() } }
+                .padding(.top, sandbox.isFullBleed ? 0 : topInset)
             }
+            if !hasStopped { placeholder.allowsHitTesting(false).accessibilityHidden(true) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A picture stands in, which suspends the game.
+        .task(id: isPaused) {
+            guard let sandbox, isReady else { return }
+            await sandbox.webView.setAllMediaPlaybackSuspended(isPaused)
+            let picture = isPaused ? await sandbox.picture() : nil
+            if !Task.isCancelled { still = picture }
+        }
         .task(id: code) {
-            sandbox = try? await MiniAppSandbox.open(code: code, storage: storage) { hasStopped = true }
-            hasStopped = sandbox == nil
+            isReady = false
+            hasStopped = false
+            opensFromRing = isNew && !reduceMotion
+            guard let opened = try? await MiniAppSandbox.open(code: code, storage: storage, onCrash: { hasStopped = true }) else {
+                hasStopped = true
+                return
+            }
+            sandbox = opened
+            await opened.waitUntilDrawn()
+            if Task.isCancelled { return }
+            withAnimation(opensFromRing ? .easeIn(duration: PortalView.duration) : .easeOut(duration: 0.25)) { isReady = true }
+            onReady()
+            if let picture = await opened.picture() { Thumbnail.save(picture, as: thumbnail) }
+        }
+    }
+
+    /// Last time's picture, or the ring, until the game has drawn.
+    @ViewBuilder private var placeholder: some View {
+        if opensFromRing || isNew {
+            GeometryReader { space in
+                let home = PortalView.center(in: space.size, below: below)
+                Ring(size: 132, isBusy: true)
+                    .scaleEffect(isReady ? 11 : 1)
+                    .opacity(isReady ? 0 : 1)
+                    .position(isRingHome ? home : ring ?? home)
+                    .onAppear { withAnimation(.smooth(duration: 0.4)) { isRingHome = true } }
+            }
+        } else if !isReady {
+            if let picture = Thumbnail.image(thumbnail) {
+                Image(uiImage: picture).resizable().transition(.opacity)
+            } else {
+                Ring(size: 92, isBusy: true)
+            }
         }
     }
 }
 
-private struct WebViewHost: UIViewRepresentable {
-    let webView: WKWebView
+/// Hides the game until it's ready. A new one then opens from a circle that
+/// grows with the ring.
+private final class PortalView: UIView {
+    static let duration = 0.6
+    static func center(in size: CGSize, below: CGFloat) -> CGPoint { CGPoint(x: size.width / 2, y: (size.height + below) * 0.54) }
 
-    func makeUIView(context: Context) -> UIView {
-        let container = UIView()
+    func show(fromRing: Bool, below: CGFloat) {
+        guard isHidden else { return }
+        isHidden = false
+        guard fromRing, bounds.height > 0 else { return }
+        let center = Self.center(in: bounds.size, below: below)
+        func circle(_ radius: CGFloat) -> CGPath {
+            CGPath(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2), transform: nil)
+        }
+        let mask = CAShapeLayer()
+        mask.path = circle(bounds.height)
+        let growth = CABasicAnimation(keyPath: "path")
+        growth.fromValue = circle(1)
+        growth.duration = Self.duration
+        growth.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in self?.layer.mask = nil }
+        layer.mask = mask
+        mask.add(growth, forKey: nil)
+        CATransaction.commit()
+    }
+}
+
+private struct WebViewHost: UIViewRepresentable {
+    let webView: AppWebView
+    let topInset: CGFloat
+    let isAway: Bool
+    let isShown: Bool
+    let opensFromRing: Bool
+    let below: CGFloat
+
+    func makeUIView(context: Context) -> PortalView {
+        let container = PortalView()
+        container.isHidden = true
         updateUIView(container, context: context)
         return container
     }
 
-    func updateUIView(_ container: UIView, context: Context) {
+    func updateUIView(_ container: PortalView, context: Context) {
+        if isShown { container.show(fromRing: opensFromRing, below: below) } else { container.isHidden = true }
+        webView.topInset = topInset
+        if isAway { return webView.removeFromSuperview() }
         guard webView.superview != container else { return }
         container.subviews.forEach { $0.removeFromSuperview() }
         webView.frame = container.bounds

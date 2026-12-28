@@ -34,7 +34,9 @@ final class ChatGPT {
     }
 
     private let stored = KeychainItem<Credentials>(name: "chatgpt")
-    private let savedRegistration = KeychainItem<Registration>(name: "chatgpt-registration", isSynced: true)
+    /// Everyone who signed in here, the latest first. Losing one of these
+    /// would lose its Mirage account for good.
+    private let savedRegistrations = KeychainItem<[Registration]>(name: "chatgpt-registrations", isSynced: true)
     private(set) var credentials: Credentials?
     private var refreshing: Task<String, Error>?
 
@@ -42,19 +44,31 @@ final class ChatGPT {
         credentials = stored.read()
     }
 
-    var registration: Registration? { savedRegistration.read() }
+    private var registrations: [Registration] { savedRegistrations.read() ?? [] }
+    var registration: Registration? { registrations.first }
 
-    func forgetRegistration() {
-        try? savedRegistration.write(nil)
+    /// For an account that no longer exists. Without an ID, forgets them all.
+    func forgetRegistration(_ clientID: String? = nil) {
+        let rest = registrations.filter { clientID != nil && $0.clientID != clientID }
+        try? savedRegistrations.write(rest.isEmpty ? nil : rest)
     }
 
     // MARK: Signing in
 
     /// Runs the browser sign-in. `nonce` comes from Mirage's server, which
     /// looks for it in the ID token. Nothing is saved until `keep` is called.
-    func signIn(nonce: String, askAgain: Bool) async throws -> Credentials {
+    /// - Parameter asNew: Lets someone choose another ChatGPT account.
+    func signIn(nonce: String, askAgain: Bool, asNew: Bool = false) async throws -> Credentials {
+        let new = try await signIn(nonce: nonce, askAgain: askAgain, as: asNew ? nil : registration)
+        // OpenAI gives a new client ID each time someone signs in as new. If
+        // they were here before, go back to the one their account belongs to.
+        guard asNew, let known = registrations.first(where: { $0.subject == new.subject }), known.clientID != new.clientID
+        else { return new }
+        return try await signIn(nonce: nonce, askAgain: false, as: known)
+    }
+
+    private func signIn(nonce: String, askAgain: Bool, as saved: Registration?) async throws -> Credentials {
         let openAI = Config.openAI
-        let saved = registration
         let state = Secrets.random()
         let verifier = Secrets.random()
 
@@ -92,7 +106,7 @@ final class ChatGPT {
         else { throw SignInError.rejected }
 
         // The registration exists from this point, even if a later step fails.
-        if saved == nil { try? savedRegistration.write(Registration(clientID: clientID)) }
+        if registrations.isEmpty { try? savedRegistrations.write([Registration(clientID: clientID)]) }
 
         let response = try await requestTokens([
             "grant_type": "authorization_code",
@@ -125,19 +139,20 @@ final class ChatGPT {
 
     func keep(_ credentials: Credentials) throws {
         try stored.write(credentials)
-        try savedRegistration.write(Registration(
-            clientID: credentials.clientID,
-            subject: credentials.subject,
-            email: credentials.email
-        ))
+        let current = Registration(clientID: credentials.clientID, subject: credentials.subject, email: credentials.email)
+        let others = registrations.filter { $0.clientID != current.clientID && $0.subject != nil && $0.subject != current.subject }
+        try savedRegistrations.write([current] + others)
         self.credentials = credentials
     }
 
-    /// Clears tokens here and asks OpenAI to end the session.
-    func signOut() async {
-        guard let old = credentials else { return }
-        forgetTokens()
-        guard let token = old.refreshToken else { return }
+    /// Clears the tokens from this iPhone. `revoke` then ends them at OpenAI.
+    func signOut() -> Credentials? {
+        defer { forgetTokens() }
+        return credentials
+    }
+
+    func revoke(_ old: Credentials?) async {
+        guard let old, let token = old.refreshToken else { return }
         var request = URLRequest(url: Config.openAI.revoke)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")

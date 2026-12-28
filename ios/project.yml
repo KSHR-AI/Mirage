@@ -30,8 +30,11 @@ targets:
         CFBundleDisplayName: Mirage
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        UILaunchScreen: { UIColorName: Ink, UIImageName: LaunchMark }
+        UIUserInterfaceStyle: Dark
+        CADisableMinimumFrameDurationOnPhone: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        BGTaskSchedulerPermittedIdentifiers: [com.mirageml.mirage.make.*]
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
           - CFBundleURLName: com.mirageml.mirage

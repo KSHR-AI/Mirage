@@ -95,7 +95,7 @@ struct AppWriterTests {
         let app = try AppWriter.read("""
         <!--mirage {"name":" ","tagline":"","symbol":"nope","color":"nope","ageRating":"18+"}--><html></html>
         """)
-        #expect(app.details == AppDetails(name: "My app", tagline: "", symbol: "sparkles", color: "blue", ageRating: "13+"))
+        #expect(app.details == AppDetails(name: "My app", tagline: "Made with Mirage", symbol: "sparkles", color: "blue", ageRating: "13+"))
     }
 
     @Test func treatsWordsAsARefusal() {
@@ -192,10 +192,142 @@ struct FeedTests {
         #expect(names.contains("app1 again"))
     }
 
-    @Test func ownPostComesNext() async {
+    /// More than a page arrives while Mirage is open.
+    @Test func newPostsNeverFallBetweenPages() async {
+        var apps = [app(2), app(1)]
+        let feed = Feed(blocks: BlockList(), history: History(defaults: defaults)) { before in
+            let page = Array(apps.filter { $0.createdAt < before ?? .infinity }.prefix(3))
+            return MirageAPI.Page(apps: page, next: page.count == 3 ? page.last?.createdAt : nil)
+        }
+        _ = await walk(feed, 2)
+        apps = (1...12).reversed().map { app($0) }
+        let names = await walk(feed, 30)
+        #expect((3...12).allSatisfy { names.contains("app\($0)") })
+    }
+
+    /// The connection drops halfway through a long list of new posts.
+    @Test func aDroppedConnectionLosesNoPosts() async {
+        var apps = [app(2), app(1)]
+        var dropsAfterFirstPage = false
+        let feed = Feed(blocks: BlockList(), history: History(defaults: defaults)) { before in
+            if before != nil, dropsAfterFirstPage {
+                dropsAfterFirstPage = false
+                throw URLError(.networkConnectionLost)
+            }
+            let page = Array(apps.filter { $0.createdAt < before ?? .infinity }.prefix(3))
+            return MirageAPI.Page(apps: page, next: page.count == 3 ? page.last?.createdAt : nil)
+        }
+        _ = await walk(feed, 2)
+        apps = (1...12).reversed().map { app($0) }
+        dropsAfterFirstPage = true
+        let names = await walk(feed, 40)
+        #expect((3...12).allSatisfy { names.contains("app\($0)") })
+    }
+
+    @Test func ownPostComesUp() async {
         let feed = feed([app(2), app(1)], history: History(defaults: defaults))
         await feed.fill()
-        feed.showNext(app(9))
-        #expect(await walk(feed, 3) == ["app2", "app9", "app1"])
+        feed.show(app(9), isNew: true)
+        #expect(await walk(feed, 2) == ["app9", "app1"])
+    }
+
+    @Test func likesAreKeptNewestFirst() {
+        let history = History(defaults: defaults)
+        for id in ["a", "b", "c"] { history.setLike(id, true) }
+        history.setLike("b", false)
+        #expect(History(defaults: defaults).liked == ["c", "a"])
+        history.setLike("a", true)
+        #expect(history.liked == ["a", "c"])
+    }
+
+    @Test func hidingAGameHidesVersionsMadeFromIt() {
+        let history = History(defaults: defaults)
+        var remix = app(2, by: "someone")
+        remix.remixOf = PostedApp.Credit(original: .init(id: "app1", name: "App 1", creatorId: "c", creatorName: "c"))
+        #expect(!remix.isHidden(by: BlockList(), history))
+        history.report("app1")
+        #expect(remix.isHidden(by: BlockList(), history))
+        remix.remixOf = PostedApp.Credit(original: nil)
+        #expect(!remix.isHidden(by: BlockList(), history))
+    }
+}
+
+struct MakingTests {
+    @Test func stepsFollowTheCode() {
+        #expect(Step(writing: "") == .dreaming)
+        #expect(Step(writing: "<!doctype html><style>") == .colors)
+        #expect(Step(writing: "<style></style><body>") == .world)
+        #expect(Step(writing: "<style></style><body><script>") == .rules)
+        #expect(Step(writing: "<body><script>x.addEventListener('click') new AudioContext()") == .sound)
+        #expect(Step(writing: "<script></script>") == .finishing)
+        #expect(Step.words(in: "ctx.fillStyle = 'moonlight'; a.b") == ["fillstyle", "moonlight"])
+        #expect(Step.words(in: "localStorage.set(beginning2)") == ["beginning"])
+    }
+
+    @Test func aReplyWithoutDetailsKeepsTheName() throws {
+        let code = "<!doctype html><html></html>"
+        let current = AppDetails(name: "Neon Taxi", tagline: "Weave through traffic")
+        #expect(try AppWriter.read(code, current: current).details == current)
+        #expect(try !AppWriter.read(code).details.tagline.isEmpty)
+        let partial = try AppWriter.read("<!--mirage {\"name\":\"Moon Hop\",\"color\":7}-->" + code).details
+        #expect(partial.name == "Moon Hop" && partial.color == "blue" && !partial.tagline.isEmpty)
+    }
+
+    @Test func deletingAPostKeepsTheGameAsUnshared() {
+        let drafts = Drafts()
+        let draft = Draft(version: AppVersion(details: AppDetails(), code: ""), postedID: "abcdefghijkl", isChanged: false)
+        drafts.save(draft)
+        defer { drafts.delete(draft) }
+        drafts.forgetPost("abcdefghijkl")
+        let kept = Drafts().all.first { $0.id == draft.id }
+        #expect(kept?.postedID == nil && kept?.isChanged == true)
+    }
+
+    /// A change to someone's game is a new one that credits it. A change to
+    /// your own is still yours.
+    @Test func asksForAChangeOrARemix() {
+        let app = AppVersion(details: AppDetails(), code: "<html>old</html>")
+        #expect(AppWriter.request(remixing: app, to: "in space").contains("new name"))
+        #expect(!AppWriter.request(changing: app, to: "in space").contains("new name"))
+        for request in [AppWriter.request(remixing: app, to: "in space"), AppWriter.request(changing: app, to: "in space")] {
+            #expect(request.contains("in space") && request.contains("<html>old</html>"))
+        }
+    }
+
+    @Test func offersTheLinkOnlyWhenTheSharedCopyIsCurrent() {
+        let workshop = Workshop(session: Session(), drafts: Drafts())
+        let version = AppVersion(details: AppDetails(), code: "<html></html>")
+        workshop.open(Draft(version: version))
+        #expect(workshop.link == nil)
+        workshop.open(Draft(version: version, postedID: "abcdefghijkl", isChanged: true))
+        #expect(workshop.link == nil)
+        workshop.open(Draft(version: version, postedID: "abcdefghijkl", isChanged: false))
+        #expect(workshop.link?.path() == "/apps/abcdefghijkl")
+    }
+
+    @Test func changesCanBeUndone() throws {
+        func version(_ code: Int) -> AppVersion { AppVersion(details: AppDetails(), code: "\(code)") }
+        // Saved before versions were kept.
+        let old = try JSONEncoder().encode(Draft(version: version(0), isChanged: false))
+        #expect(!String(decoding: old, as: UTF8.self).contains("earlier"))
+        var draft = try JSONDecoder().decode(Draft.self, from: old)
+        #expect(!draft.canUndo && !draft.canRedo)
+        for change in 1...12 { draft.take(version(change)) }
+        draft.undo()
+        draft.undo()
+        #expect(draft.version.code == "10" && draft.canRedo && draft.isChanged == true)
+        draft.redo()
+        #expect(draft.version.code == "11")
+        // A new change after an undo starts a new line.
+        draft.take(version(20))
+        #expect(!draft.canRedo)
+        var steps = 0
+        while draft.canUndo { draft.undo(); steps += 1 }
+        #expect(steps == 10)
+    }
+
+    @Test func suggestedNamesAreAllowed() {
+        for _ in 0..<50 { #expect(CreatorName.isValid(CreatorName.suggestion())) }
+        #expect(!CreatorName.isValid("a b") && !CreatorName.isValid("ab"))
     }
 }

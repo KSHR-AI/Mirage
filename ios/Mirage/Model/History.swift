@@ -9,6 +9,7 @@ final class History {
         var seen: [String] = []
         var used: [String] = []
         var reported: [String] = []
+        var liked: [String]? = []
     }
 
     private static let limit = 2000
@@ -23,6 +24,15 @@ final class History {
     func hasSeen(_ id: String) -> Bool { saved.seen.contains(id) }
     func hasUsed(_ id: String) -> Bool { saved.used.contains(id) }
     func hasReported(_ id: String) -> Bool { saved.reported.contains(id) }
+
+    /// Newest first.
+    var liked: [String] { (saved.liked ?? []).reversed() }
+    func likes(_ id: String) -> Bool { saved.liked?.contains(id) == true }
+    /// Kept on this iPhone, so it works without signing in.
+    func setLike(_ id: String, _ likes: Bool) {
+        let others = (saved.liked ?? []).filter { $0 != id }
+        saved.liked = likes ? others + [id] : others
+    }
 
     func see(_ id: String) { saved.seen = Self.moved(id, in: saved.seen) }
     func use(_ id: String) { if !hasUsed(id) { saved.used.append(id) } }

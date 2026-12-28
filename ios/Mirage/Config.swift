@@ -6,6 +6,7 @@ enum Config {
     static let site = URL(string: "https://mirageml.com")!
     static let support = site.appending(path: "apps/support")
     static let rules = site.appending(path: "apps/terms")
+    static let allGames = site.appending(path: "apps")
     static let privacy = site.appending(path: "apps/privacy")
     static let chatGPTUsage = URL(string: "https://chatgpt.com/settings/usage")!
 

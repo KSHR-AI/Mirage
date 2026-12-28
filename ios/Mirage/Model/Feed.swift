@@ -1,5 +1,5 @@
-import Foundation
 import Observation
+import UIKit
 
 /// The endless feed: posts this person hasn't seen, newest first, then
 /// earlier ones again, marked as such.
@@ -22,15 +22,25 @@ final class Feed {
         }
     }
 
+    enum Mode {
+        /// Nobody has touched the app yet. Swipes move the feed.
+        case browsing
+        /// The app gets every touch.
+        case playing
+        case paused
+    }
+
     private static let ahead = 4
     private static let pagesPerFill = 4
+    private static let pagesOfNews = 20
 
     private(set) var items: [Item] = []
     private(set) var currentID: Int?
     private(set) var hasLoaded = false
     private(set) var problem: String?
-    /// The current app has been touched, so it gets every touch.
-    var isPlaying = false
+    private(set) var mode = Mode.browsing
+    /// The color along the current app's lower edge.
+    var tint: UIColor?
 
     /// Every app the server listed since the last reload.
     @ObservationIgnored private var known: [PostedApp] = []
@@ -38,6 +48,8 @@ final class Feed {
     @ObservationIgnored private var fresh: [PostedApp] = []
     @ObservationIgnored private var replays: [PostedApp] = []
     @ObservationIgnored private var next: Double?
+    /// When the latest post the server listed was made.
+    @ObservationIgnored private var newest = 0.0
     @ObservationIgnored private var reachedEnd = false
     @ObservationIgnored private var saidCaughtUp = false
     @ObservationIgnored private var lastID = 0
@@ -72,17 +84,19 @@ final class Feed {
 
     /// The feed came to rest on an item.
     func settle(on id: Int) {
-        if id != currentID { isPlaying = false }
+        if id != currentID { mode = .browsing }
         currentID = id
         if let app = current?.app { history.see(app.id) }
         Task { await fill() }
     }
 
     func play() {
-        guard !isPlaying, let app = current?.app else { return }
-        isPlaying = true
+        guard mode != .playing, let app = current?.app else { return }
+        mode = .playing
         history.use(app.id)
     }
+
+    func pause() { if mode == .playing { mode = .paused } }
 
     // MARK: Filling
 
@@ -93,11 +107,12 @@ final class Feed {
         fresh = []
         replays = []
         next = nil
+        newest = 0
         reachedEnd = false
         saidCaughtUp = false
         items = []
         currentID = nil
-        isPlaying = false
+        mode = .browsing
         hasLoaded = false
         await fill()
     }
@@ -151,6 +166,7 @@ final class Feed {
             let page = try await fetch(next)
             if Task.isCancelled { return false }
             if next == nil { checkedAt = .now }
+            if next == nil { newest = page.apps.first?.createdAt ?? 0 }
             add(page.apps)
             next = page.next
             reachedEnd = page.next == nil
@@ -162,10 +178,20 @@ final class Feed {
         }
     }
 
+    /// Reads back to what was newest last time, so nothing falls in between.
     private func fetchNewest() async {
-        guard let page = try? await fetch(nil), !Task.isCancelled else { return }
-        checkedAt = .now
-        add(page.apps)
+        var latest = newest
+        var cursor: Double?
+        for _ in 0..<Self.pagesOfNews {
+            guard let page = try? await fetch(cursor), !Task.isCancelled else { return }
+            checkedAt = .now
+            latest = max(latest, page.apps.first?.createdAt ?? 0)
+            add(page.apps)
+            cursor = page.next
+            // A page can be empty when its posts were just taken down.
+            if cursor == nil || page.apps.last.map({ $0.createdAt <= newest }) == true { break }
+        }
+        newest = latest
     }
 
     private func add(_ apps: [PostedApp]) {
@@ -190,7 +216,7 @@ final class Feed {
     }
 
     private func isAllowed(_ app: PostedApp) -> Bool {
-        !blocks.contains(app.creatorId) && !history.hasReported(app.id)
+        !app.isHidden(by: blocks, history)
     }
 
     private func append(_ content: Item.Content) {
@@ -204,8 +230,14 @@ final class Feed {
 
     // MARK: Changes
 
-    /// Puts something this person just posted right after the current page.
-    func showNext(_ app: PostedApp) {
+    /// Goes to an app someone picked, or just posted.
+    func show(_ app: PostedApp, isNew: Bool = false) {
+        guard isNew || current?.app?.id != app.id else { return }
+        showNext(app)
+        if current?.app?.id != app.id { advance() }
+    }
+
+    private func showNext(_ app: PostedApp) {
         known.removeAll { $0.id == app.id }
         known.insert(app, at: 0)
         fresh.removeAll { $0.id == app.id }
@@ -239,7 +271,7 @@ final class Feed {
         items.removeAll(where: isGone)
         if successor?.id != currentID {
             currentID = nil
-            isPlaying = false
+            mode = .browsing
             if let successor { settle(on: successor.id) }
         }
     }

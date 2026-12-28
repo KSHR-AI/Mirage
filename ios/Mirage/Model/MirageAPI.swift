@@ -46,6 +46,18 @@ struct MirageAPI {
         try await send("GET", "apps", query: before.map { [URLQueryItem(name: "before", value: String(Int($0)))] } ?? [])
     }
 
+    /// Those that are still up.
+    func apps(_ ids: [String]) async throws -> [PostedApp] {
+        var found: [PostedApp] = []
+        // The server answers for this many at a time.
+        for start in stride(from: 0, to: ids.count, by: 60) {
+            let some = ids[start..<min(start + 60, ids.count)].joined(separator: ",")
+            let page: Page = try await send("GET", "apps", query: [URLQueryItem(name: "ids", value: some)])
+            found += page.apps
+        }
+        return found
+    }
+
     func open(_ id: String) async throws -> (app: PostedApp, code: String) {
         struct Code: Decodable { let code: String }
         struct Reply: Decodable {
@@ -63,12 +75,13 @@ struct MirageAPI {
     }
 
     /// Posts a new app, or replaces the one with `id`.
-    func post(_ app: AppVersion, replacing id: String?) async throws -> PostedApp {
+    func post(_ app: AppVersion, replacing id: String?, remixOf: String?) async throws -> PostedApp {
         struct Reply: Decodable { let app: PostedApp }
-        let body = [
+        var body = [
             "name": app.details.name, "tagline": app.details.tagline, "symbol": app.details.symbol,
             "color": app.details.color, "ageRating": app.details.ageRating, "code": app.code,
         ]
+        if id == nil, let remixOf { body["remixOf"] = remixOf }
         let reply: Reply = if let id {
             try await send("PUT", "apps/\(id)", body)
         } else {
@@ -79,8 +92,8 @@ struct MirageAPI {
 
     func delete(_ id: String) async throws { let _: Empty = try await send("DELETE", "apps/\(id)") }
 
-    func report(_ id: String, reason: String, note: String) async throws {
-        let _: Empty = try await send("POST", "apps/\(id)/report", ["reason": reason, "note": note])
+    func report(_ id: String, reason: String) async throws {
+        let _: Empty = try await send("POST", "apps/\(id)/report", ["reason": reason])
     }
 
     private func send<Reply: Decodable>(

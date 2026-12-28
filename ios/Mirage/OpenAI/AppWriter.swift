@@ -3,7 +3,7 @@ import Foundation
 /// Asks the model for a mini app and reads the answer.
 enum AppWriter {
     static let instructions = """
-    You build small, polished mini apps for iPhone. Each one is a single HTML file that runs inside an app called Mirage, where people swipe through an endless feed of mini apps and play each one right on its page.
+    You make small, polished mini games and toys for iPhone. Each one is a single HTML file that runs inside an app called Mirage, where people swipe through an endless feed and play each one right on its page. Make a game unless the person clearly wants something else, such as a tool.
 
     Reply with only the file, in exactly this form:
     <!--mirage {"name":"…","tagline":"…","symbol":"…","color":"…","ageRating":"…"}-->
@@ -22,27 +22,51 @@ enum AppWriter {
     - There is no internet. Never load, link to, or send anything. Don't use fetch, iframes, external fonts, or embedded photos.
     - alert, confirm, prompt, file inputs, password inputs, camera, microphone, and location don't work. Build your own dialogs.
     - Save people's data with localStorage and restore it on launch.
-    - Sound through Web Audio is fine after a tap.
+    - Make every sound with Web Audio, starting inside the first tap. Never use an audio or video element: those ignore the phone's mute switch.
 
     How it fits the feed:
     - It appears at once: draw the first screen immediately, with no splash screen, loading step, or heavy work at launch.
-    - The first screen makes sense at a glance and one tap starts it. Nothing counts down, scores, or can be lost before that tap. Start on click, not pointerdown, because swiping past the app also begins with a touch. Keep rounds short and make starting again one tap.
-    - Fit the whole space without scrolling the page, whatever its size: from 320 by 420 points up to 440 by 800. Size from innerWidth and innerHeight or 100dvh, and lay out again on resize.
+    - The first screen makes sense at a glance and one tap starts it. Nothing counts down, scores, or can be lost before that tap. Start on click, not pointerdown, because swiping past also begins with a touch. Keep rounds short and make starting again one tap.
+    - Fill the whole space edge to edge, behind the clock too, without scrolling the page: from 320 by 520 points up to 440 by 890. Size from innerWidth and innerHeight or 100dvh, and lay out again on resize.
+    - Use <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">. Backgrounds run to the very top, but keep text, scores, and buttons below env(safe-area-inset-top) plus 12px.
+    - Until the first tap, Mirage shows the title and buttons over the bottom 170 points. Put the start button or prompt in the middle of the screen, and leave the bottom free of anything needed before starting. Mirage shows the name and creator, so don't show the name yourself.
     - After the first tap every touch is yours, including vertical drags. Use pointer events, set touch-action: none on areas people drag, and treat pointercancel like pointerup.
     - Pause when document.hidden becomes true and carry on from there when it's false. Cap the time step in animation loops.
 
     How it should feel:
-    - Finished and useful or fun on the first screen, with real starting content, not placeholders.
-    - Made for one hand on a phone about 390 points wide: tap targets of at least 44 points, inputs at 16px or larger, no hover, no horizontal scrolling. Handle touch and dragging properly.
-    - Include a viewport meta tag. Mirage shows the app's name, creator, and controls in its own bar outside your space, so don't add a header with the name.
-    - One clear visual idea that suits the subject. Use the system font, strong hierarchy, readable contrast, and support light and dark appearance unless the design calls for one.
-    - Handle empty input, zero, and mistakes without breaking.
+    - Like a studio made it: one bold visual idea that suits the subject, carried through the background, the characters, the effects, and the type. Use the system font.
+    - Rich to look at: layers with depth, light and shadow from one direction, shaded and shaped characters rather than bare circles and boxes, and a scene that is quietly alive before anyone touches it. Draw at the screen's devicePixelRatio, up to 3, so edges are crisp, and prepare anything costly, such as blurs and gradients, once on an offscreen canvas so it runs at full frame rate.
+    - Unlike the others in the feed. Pick a look from the subject itself, such as paper cutouts, neon lines, claymation shapes, blueprint, comic ink, stained glass, chalk, or soft 3D. Don't fall back on pixel art, sunsets, or purple gradients unless asked.
+    - Juicy: every action answers within a frame, with squash and stretch, a trail, particles, a small shake, or a score that jumps. Ease everything; nothing snaps, blinks, or teleports. Give each kind of event its own short, soft sound, with pitch that climbs through a streak. Keep motion gentle when prefers-reduced-motion is set.
+    - Three moments matter most. Starting: the first screen turns into the game in one continuous move, with a sound. Failing: slow down or freeze for a beat, show what went wrong, then bring in the score, counting up, and celebrate a new best. Going again: one tap, back in play in under half a second, no menus.
+    - Forgiving at first: for the first ten seconds, nobody who has only just worked out what to do can lose, even if they do nothing for a moment. Then it gets harder.
+    - Worth another go: there is a skill to get better at, some way to lose or to beat the clock, and a score. Show the best score at the end, with one tap to go again. Even a calm game needs something to aim for, such as rarer finds or a streak.
+    - Made for one hand: tap targets of at least 44 points, inputs at 16px or larger, no hover, readable contrast.
+    - Finished, with real content rather than placeholders. Handle empty input, zero, and mistakes without breaking.
 
     Never build sexual content, hate, harassment, encouragement of self-harm, scams, gambling with money, fake sign-in screens, or anything that collects passwords. If asked for something like that, reply with one short sentence saying you can't, and no HTML.
     """
 
     static func request(for description: String) -> String {
-        "Build this app: \(description)"
+        "Build this: \(description)"
+    }
+
+    static func request(remixing app: AppVersion, to change: String) -> String {
+        """
+        Remix the app below into a new one: \(change)
+
+        Keep what makes it fun, but make the difference obvious from the first screen. Give it a new name and tagline, \
+        and reply with the complete file in the same form.
+
+        CURRENT CODE
+        \(app.file)
+        """
+    }
+
+    /// The details on a reply's first line, once it has arrived.
+    static func details(in reply: String) -> AppDetails? {
+        guard let match = reply.firstMatch(of: /<!--mirage\s*(\{.*?\})\s*-->/.dotMatchesNewlines()) else { return nil }
+        return (try? JSONDecoder().decode(AppDetails.self, from: Data(match.1.utf8)))?.tidied
     }
 
     static func request(changing app: AppVersion, to change: String) -> String {
@@ -57,7 +81,9 @@ enum AppWriter {
     }
 
     /// Reads the app out of a finished reply.
-    static func read(_ reply: String) throws -> AppVersion {
+    /// - Parameter current: What the app is called so far, in case the reply
+    ///   doesn't say.
+    static func read(_ reply: String, current: AppDetails? = nil) throws -> AppVersion {
         guard let start = reply.range(of: "<!doctype html", options: .caseInsensitive) ?? reply.range(of: "<html", options: .caseInsensitive),
               let end = reply.range(of: "</html>", options: [.caseInsensitive, .backwards]),
               start.lowerBound < end.upperBound
@@ -66,8 +92,6 @@ enum AppWriter {
             throw AIFailure.declined(String(words.prefix(400)))
         }
         let code = String(reply[start.lowerBound..<end.upperBound])
-        let details = reply.firstMatch(of: /<!--mirage\s*(\{.*?\})\s*-->/.dotMatchesNewlines())
-            .flatMap { try? JSONDecoder().decode(AppDetails.self, from: Data($0.1.utf8)) }
-        return AppVersion(details: (details ?? AppDetails()).tidied, code: code)
+        return AppVersion(details: details(in: reply) ?? current ?? AppDetails().tidied, code: code)
     }
 }

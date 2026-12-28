@@ -19,10 +19,27 @@ struct AppDetails: Codable, Equatable, Hashable {
         copy.name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.nameLimit))
         if copy.name.isEmpty { copy.name = "My app" }
         copy.tagline = String(tagline.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.taglineLimit))
+        if copy.tagline.isEmpty { copy.tagline = "Made with Mirage" }
         if !AppIcon.symbols.contains(symbol) { copy.symbol = "sparkles" }
         if !AppIcon.colors.contains(color) { copy.color = "blue" }
         if !Self.ageRatings.contains(ageRating) { copy.ageRating = "13+" }
         return copy
+    }
+}
+
+extension AppDetails {
+    /// Whatever the model left out keeps its default.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        func read(_ key: CodingKeys, _ field: inout String) {
+            if let value = try? values.decode(String.self, forKey: key) { field = value }
+        }
+        read(.name, &name)
+        read(.tagline, &tagline)
+        read(.symbol, &symbol)
+        read(.color, &color)
+        read(.ageRating, &ageRating)
     }
 }
 
@@ -49,11 +66,25 @@ struct PostedApp: Codable, Identifiable, Hashable {
     let creatorName: String
     let createdAt: Double
     let updatedAt: Double
+    var remixOf: Credit?
     var underReview: Bool?
+
+    struct Credit: Codable, Hashable {
+        struct Original: Codable, Hashable { let id: String; let name: String; let creatorId: String; let creatorName: String }
+        /// Missing once the original was taken down.
+        let original: Original?
+    }
 
     var details: AppDetails {
         AppDetails(name: name, tagline: tagline, symbol: symbol, color: color, ageRating: ageRating)
     }
+    /// Blocking a creator or reporting an app also hides remixes of it.
+    func isHidden(by blocks: BlockList, _ history: History) -> Bool {
+        if blocks.contains(creatorId) || history.hasReported(id) { return true }
+        guard let original = remixOf?.original else { return false }
+        return blocks.contains(original.creatorId) || history.hasReported(original.id)
+    }
+
     var link: URL { Config.site.appending(path: "apps/\(id)") }
 
     static func isID(_ value: String) -> Bool {
@@ -84,6 +115,8 @@ enum AppIcon {
         "fork.knife", "cup.and.saucer.fill", "dumbbell.fill", "figure.run", "bed.double.fill",
         "house.fill", "map.fill", "airplane", "car.fill", "pawprint.fill", "globe",
         "text.bubble.fill", "gift.fill", "wrench.and.screwdriver.fill", "atom", "waveform",
+        "fish.fill", "hare.fill", "bird.fill", "snowflake",
+        "flag.checkered", "square.stack.3d.up.fill",
     ]
     static let colors = [
         "blue", "indigo", "purple", "pink", "red", "orange", "green", "teal", "brown", "gray",

@@ -9,6 +9,43 @@ struct Draft: Codable, Identifiable, Equatable {
     var updatedAt = Date.now
     /// The posted app this draft came from or became.
     var postedID: String?
+    /// The posted app this one was made from, credited when it's posted.
+    var remixOf: Origin?
+    /// Changed since it was posted.
+    var isChanged: Bool? = true
+
+    /// Earlier versions, the latest last, and those undone, the next last.
+    var earlier: [AppVersion]?
+    var undone: [AppVersion]?
+
+    private static let versionLimit = 10
+
+    var canUndo: Bool { earlier?.isEmpty == false }
+    var canRedo: Bool { undone?.isEmpty == false }
+
+    /// Takes a new version, and keeps this one to go back to.
+    mutating func take(_ new: AppVersion) {
+        earlier = Array(((earlier ?? []) + [version]).suffix(Self.versionLimit))
+        undone = nil
+        version = new
+        isChanged = true
+    }
+
+    mutating func undo() {
+        guard let last = earlier?.popLast() else { return }
+        undone = (undone ?? []) + [version]
+        version = last
+        isChanged = true
+    }
+
+    mutating func redo() {
+        guard let next = undone?.popLast() else { return }
+        earlier = (earlier ?? []) + [version]
+        version = next
+        isChanged = true
+    }
+
+    struct Origin: Codable, Equatable { let id: String; let name: String; let creatorName: String }
 }
 
 @Observable
@@ -34,6 +71,22 @@ final class Drafts {
         all.removeAll { $0.id == draft.id }
         try? FileManager.default.removeItem(at: file(draft))
         MiniAppStorage.delete(.draft(draft.id))
+        Thumbnail.delete(draft.id.uuidString)
+    }
+
+    /// Its shared copy is gone, so sharing it again posts it as new.
+    func forgetPost(_ id: String) {
+        for var draft in all where draft.postedID == id {
+            draft.postedID = nil
+            draft.isChanged = true
+            replace(draft)
+        }
+    }
+
+    private func replace(_ draft: Draft) {
+        guard let index = all.firstIndex(where: { $0.id == draft.id }) else { return }
+        all[index] = draft
+        try? JSONEncoder().encode(draft).write(to: file(draft), options: .atomic)
     }
 
     private func file(_ draft: Draft) -> URL {
@@ -61,7 +114,7 @@ final class BlockList {
         creators.append(Creator(id: app.creatorId, name: app.creatorName))
         save()
         // Tell the maintainers too, so they can review what prompted it.
-        Task { try? await MirageAPI().report(app.id, reason: "blocked-creator", note: "") }
+        Task { try? await MirageAPI().report(app.id, reason: "blocked-creator") }
     }
 
     func unblock(_ creator: Creator) {

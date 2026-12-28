@@ -92,6 +92,8 @@ enum ResponseEvent: Equatable {
 /// Everything that can go wrong with a request to OpenAI, by what to do next.
 enum AIFailure: Error, Equatable {
     case signedOut, planNotShared, notEligible, usageLimit, unavailable, interrupted, offline
+    /// From outside Mirage, by the person or by iOS.
+    case stopped
     /// The model answered with words instead of an app.
     case declined(String)
     case other(String?)
