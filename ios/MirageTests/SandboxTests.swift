@@ -92,6 +92,66 @@ struct SandboxTests {
         #expect(found == "")
     }
 
+    /// Games that measure the clock's area in code hear about it, once.
+    @Test func measuresTheClockAfterLoading() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for (viewport, height) in [(", viewport-fit=cover", 47), ("", 0)] {
+            let page = try await MiniAppSandbox.open(code: """
+            <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1\(viewport)">
+            <style>#top { position: fixed; height: env(safe-area-inset-top) }</style></head><body><div id="top"></div><script>
+            let seen = 0, resizes = 0;
+            const measure = () => { seen = document.getElementById("top").offsetHeight; };
+            measure();
+            addEventListener("resize", () => { resizes++; measure(); });
+            </script></body></html>
+            """, storage: .draft(UUID())) {}
+            page.webView.topInset = 47
+            page.webView.frame = window.bounds
+            window.addSubview(page.webView)
+            await page.waitUntilDrawn()
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(try await value("return String(seen)", in: page) == "\(height)")
+            #expect(try await value("return String(resizes <= 2)", in: page) == "true")
+        }
+    }
+
+    /// Resizing a canvas clears it. No picture may be taken before it's drawn again.
+    @Test func picturesShowTheCanvas() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for _ in 0..<8 {
+            let page = try await MiniAppSandbox.open(code: """
+            <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+            <style>body { margin: 0; background: #00f; padding-top: env(safe-area-inset-top) } canvas { position: fixed; inset: 0; width: 100%; height: 100% }</style>
+            </head><body><canvas id="c"></canvas><script>
+            const size = () => { c.width = innerWidth * devicePixelRatio; c.height = innerHeight * devicePixelRatio; };
+            size();
+            addEventListener("resize", size);
+            const g = c.getContext("2d");
+            (function draw() { g.fillStyle = "#f00"; g.fillRect(0, 0, c.width, c.height); requestAnimationFrame(draw); })();
+            </script></body></html>
+            """, storage: .draft(UUID())) {}
+            page.webView.topInset = 47
+            page.webView.frame = window.bounds
+            window.addSubview(page.webView)
+            await page.waitUntilDrawn()
+            let picture = try #require(await page.picture()?.cgImage)
+            var pixel = [UInt8](repeating: 0, count: 4)
+            let context = try #require(CGContext(
+                data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            #expect(pixel[0] > 200 && pixel[2] < 80, "\(pixel)")
+            page.webView.removeFromSuperview()
+        }
+    }
+
     @Test func stopsOutsideAWindowAndCarriesOnInside() async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)

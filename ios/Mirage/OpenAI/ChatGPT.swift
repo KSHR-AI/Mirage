@@ -159,7 +159,12 @@ final class ChatGPT {
         request.httpBody = Data(Self.form([
             "token": token, "token_type_hint": "refresh_token", "client_id": old.clientID,
         ]).utf8)
-        _ = try? await URLSession.shared.data(for: request)
+        // The token is gone from this iPhone, so this is the last chance.
+        for pause in [0, 3, 15] {
+            try? await Task.sleep(for: .seconds(pause))
+            let reply = try? await URLSession.shared.data(for: request)
+            if (reply?.1 as? HTTPURLResponse)?.statusCode == 200 { return }
+        }
     }
 
     private func forgetTokens() {

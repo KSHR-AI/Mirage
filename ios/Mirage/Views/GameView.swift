@@ -172,19 +172,15 @@ private struct PlayView: View {
             icon("chevron.left", "Back to the feed") { studio.close() }
             Ring(size: 30, isBusy: true)
             VStack(alignment: .leading, spacing: 5) {
-                Text(workshop.step.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(workshop.stage).font(.subheadline.weight(.semibold)).lineLimit(1)
                     .contentTransition(.opacity)
-                Capsule().fill(.white.opacity(0.15)).frame(height: 4)
-                    .overlay(alignment: .leading) {
-                        GeometryReader { space in
-                            Capsule().fill(Theme.ring).frame(width: space.size.width * Double(workshop.step.rawValue + 1) / 7)
-                        }
-                    }
+                ProgressBar(value: workshop.progress)
             }
             .padding(.leading, 8)
-            .animation(.easeOut, value: workshop.step)
+            .animation(.easeOut, value: workshop.stage)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Changing it. \(workshop.step.title). Step \(workshop.step.rawValue + 1) of 7")
+            .accessibilityLabel("Changing it. \(workshop.stage).")
+            .accessibilityValue(workshop.progress.formatted(.percent.precision(.fractionLength(0))))
             icon("xmark", "Stop") { isStopping = true }
         }
         .padding(.horizontal, 2)

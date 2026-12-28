@@ -257,11 +257,43 @@ struct MakingTests {
         #expect(Step(writing: "") == .dreaming)
         #expect(Step(writing: "<!doctype html><style>") == .colors)
         #expect(Step(writing: "<style></style><body>") == .world)
-        #expect(Step(writing: "<style></style><body><script>") == .rules)
-        #expect(Step(writing: "<body><script>x.addEventListener('click') new AudioContext()") == .sound)
+        let script = "<style></style><body><script>"
+        #expect(Step(writing: script) == .rules)
+        #expect(Step(writing: script + "const A = window.AudioContext; a = new A();") == .sound)
+        // It says what is being written now, not what came up once.
+        let later = "const A = window.AudioContext;" + String(repeating: "g.fillStyle = c; g.beginPath(); g.fill();", count: 50)
+        #expect(Step(writing: script + later) == .drawing)
         #expect(Step(writing: "<script></script>") == .finishing)
         #expect(Step.words(in: "ctx.fillStyle = 'moonlight'; a.b") == ["fillstyle", "moonlight"])
         #expect(Step.words(in: "localStorage.set(beginning2)") == ["beginning"])
+    }
+
+    private func edit(_ old: String, _ new: String) -> String { "<<<<<<< FIND\n\(old)\n=======\n\(new)\n>>>>>>> REPLACE" }
+
+    @Test func editsLeaveTheRestAlone() throws {
+        let file = "<!--mirage {}-->\n<html>\n  a();\n  b(\"🐸\");\n  c();\n</html>"
+        let reply = "Here you go:\n" + edit("  c();", "  c();\n  d();") + "\n\n" + edit("  a();\n", "  a2();\n")
+        #expect(try AppEdits.apply(reply, to: file) == "<!--mirage {}-->\n<html>\n  a2();\n  b(\"🐸\");\n  c();\n  d();\n</html>")
+        #expect(try AppEdits.apply(edit("  a();\n", ""), to: file).contains("<html>\n  b("))
+        #expect(!AppEdits.areIn("<html></html>"))
+    }
+
+    @Test(arguments: [
+        "<<<<<<< FIND\na\n=======\nb", // Cut short.
+        "<<<<<<< FIND\nz\n=======\nb\n>>>>>>> REPLACE", // Not there.
+        "<<<<<<< FIND\nx\n=======\nb\n>>>>>>> REPLACE", // There twice.
+        "<<<<<<< FIND\na\n=======\na\n>>>>>>> REPLACE", // Changes nothing.
+        "<<<<<<< FIND\n\n=======\nb\n>>>>>>> REPLACE", // Finds anything.
+        "<<<<<<< FIND\na\nx\n=======\nb\n>>>>>>> REPLACE\n<<<<<<< FIND\na\n=======\nc\n>>>>>>> REPLACE", // Overlap.
+    ]) func editsThatDontFitAreRefused(_ reply: String) {
+        #expect(throws: AppEdits.Unusable.self) { try AppEdits.apply(reply, to: "a\nx\nx\n") }
+    }
+
+    /// Reading a script must never run it.
+    @Test func checksThatScriptsParse() async {
+        #expect(await AppEdits.parses("<html><script>const a = 1; while (true) {}</script><script type=\"text/plain\">not code</script></html>"))
+        #expect(await !AppEdits.parses("<html><script>const a = 1; if (</script></html>"))
+        #expect(await !AppEdits.parses("<html><script>} while (true) {} {</script></html>"))
     }
 
     @Test func aReplyWithoutDetailsKeepsTheName() throws {

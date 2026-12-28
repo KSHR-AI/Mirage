@@ -59,6 +59,19 @@ final class MiniAppSandbox: NSObject {
     style.textContent = ":root { -webkit-tap-highlight-color: transparent; }";
     document.documentElement.append(style);
     document.body.addEventListener("click", () => {});
+    // iOS tells the page about the clock's area only after its scripts have
+    // run. Games that measured it in code look again when resized.
+    const clock = document.createElement("div");
+    clock.style.cssText = "position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none";
+    document.documentElement.append(clock);
+    let known = 0;
+    new ResizeObserver(() => {
+      if (clock.offsetHeight === known) return;
+      known = clock.offsetHeight;
+      // Between frames. Resizing a canvas clears it, and here it would stay
+      // blank until the next one.
+      setTimeout(() => window.dispatchEvent(new Event("resize")));
+    }).observe(clock);
     """
 
     let webView: AppWebView

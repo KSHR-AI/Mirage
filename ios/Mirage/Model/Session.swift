@@ -100,7 +100,7 @@ final class Session {
         let old = chatGPT.signOut()
         if let old { chatGPT.forgetRegistration(old.clientID) }
         forget()
-        await chatGPT.revoke(old)
+        Task { [chatGPT] in await chatGPT.revoke(old) }
     }
 
     /// ChatGPT or Mirage no longer accepts this sign-in.

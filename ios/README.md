@@ -56,13 +56,16 @@ Likes are kept on the phone, so they work signed out and nobody else sees them.
 covers both the feed's rules (an instant first screen, one tap to start, any size
 from 320 by 520 points up) and how a game should look and feel.
 
-A game takes ChatGPT about three minutes, so `MakingView` is a small game of its
+A game takes ChatGPT three to four minutes, so `MakingView` is a small game of its
 own, and the person can go back to the feed meanwhile. `BackgroundTime` keeps the
 request alive when Mirage isn't on screen. If iOS cuts it off anyway, it starts
 over once. If Mirage is closed, the idea is kept for next time.
 
-Changing your own game updates it. Changing someone else's makes a new one that
-credits the original.
+Changing your own game updates it. The model is asked for find-and-replace edits
+(`AppEdits`), so the rest of the game stays exactly as it was. If an edit doesn't
+fit, or the scripts no longer parse, the whole game is written again. Changing
+someone else's makes a new one that credits the original, and is always written
+in full.
 
 ## How sign-in works
 
@@ -135,3 +138,12 @@ What to ask testers:
 > Play a few games, like one, then open You and describe your own. You need
 > ChatGPT Plus or Pro to make games; playing needs nothing. Change your game,
 > undo it, share it, and send someone the link. Tell us where you hesitated.
+
+Nobody has tried these yet, so ask the first testers to:
+
+- Play on a real iPhone, with sound on: haptics, volume, smoothness, heat.
+- Leave the app while a game is being made, and come back a few minutes later.
+- Make their own version of someone else's game.
+- Sign out, sign in again, and make another game.
+- Make several changes to one game. Does each do what it says and leave the rest
+  alone?

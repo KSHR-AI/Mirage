@@ -27,8 +27,13 @@ final class Workshop: Identifiable {
     var change = ""
     /// What the app will be called, as soon as the model has said.
     private(set) var preview: AppDetails?
-    /// What the model is working on, judged by the code so far.
+    /// What the model is writing now.
     private(set) var step = Step.dreaming
+    @ObservationIgnored private var steppedAt = ContinuousClock.now
+    /// From 0 to 1, by the amount written.
+    private(set) var progress = 0.0
+    /// Changing parts of the game rather than writing all of it.
+    private(set) var isEditing = false
     /// Words the model just wrote, for the sparks to carry.
     @ObservationIgnored var words: [String] = []
     /// What the person asked for most recently.
@@ -144,6 +149,8 @@ final class Workshop: Identifiable {
         phase = .thinking
         preview = nil
         step = .dreaming
+        progress = 0
+        isEditing = false
         words = []
         request = switch job {
         case .make(let text), .change(let text): text
@@ -153,16 +160,16 @@ final class Workshop: Identifiable {
         UIApplication.shared.isIdleTimerDisabled = true
         task = Task {
             do {
-                let input: String
+                let version: AppVersion
                 switch job {
                 case .make(let description):
-                    input = AppWriter.request(for: description)
+                    version = try AppWriter.read(await writePatiently(AppWriter.request(for: description)))
                 case .change(let change):
-                    guard let version else { return }
-                    input = source == nil
-                        ? AppWriter.request(changing: version, to: change) : AppWriter.request(remixing: version, to: change)
+                    guard let current = self.version else { return }
+                    version = source == nil
+                        ? try await rework(current, to: change)
+                        : try AppWriter.read(await writePatiently(AppWriter.request(remixing: current, to: change)))
                 }
-                let version = try await writePatiently(input)
                 try Task.checkCancellation()
                 if draft == nil {
                     let origin = source.map { Draft.Origin(id: $0.id, name: $0.name, creatorName: $0.creatorName) }
@@ -188,9 +195,29 @@ final class Workshop: Identifiable {
         }
     }
 
+    /// Asks for edits first: quicker, and they can't damage the rest. If they
+    /// don't fit the code, asks for all of it.
+    private func rework(_ current: AppVersion, to change: String) async throws -> AppVersion {
+        let file = current.file.replacing("\r\n", with: "\n")
+        isEditing = true
+        let reply = try await writePatiently(AppWriter.request(editing: file, to: change))
+        guard AppEdits.areIn(reply) else { return try AppWriter.read(reply, current: current.details) }
+        if let edited = try? AppWriter.read(AppEdits.apply(reply, to: file), current: current.details), await AppEdits.parses(edited.code) {
+            return edited
+        }
+        try Task.checkCancellation()
+        isEditing = false
+        phase = .thinking
+        step = .dreaming
+        progress = 0
+        return try AppWriter.read(
+            await writePatiently(AppWriter.request(changing: current, to: change)), current: current.details
+        )
+    }
+
     /// Starts over, once, if iOS cut the connection because Mirage wasn't on
     /// screen.
-    private func writePatiently(_ input: String) async throws -> AppVersion {
+    private func writePatiently(_ input: String) async throws -> String {
         var wentAway = false
         let watch = Task {
             for await _ in NotificationCenter.default.notifications(named: UIApplication.didEnterBackgroundNotification) { wentAway = true }
@@ -203,16 +230,18 @@ final class Workshop: Identifiable {
             hasRestarted = true
             phase = .thinking
             step = .dreaming
+            progress = 0
             return try await write(input)
         }
     }
 
-    private func write(_ input: String) async throws -> AppVersion {
+    private func write(_ input: String) async throws -> String {
         // The model says nothing while it plans. Show iOS this isn't stuck.
         let planning = Task {
-            for second in 1...150 {
+            for second in 1...600 {
                 try await Task.sleep(for: .seconds(1))
-                background?.update(Double(second) / 600, step.title)
+                // An edit is mostly planning. A whole game is mostly writing.
+                advance(to: (isEditing ? 0.6 : 0.15) * (1 - exp(-Double(second) / 45)))
             }
         }
         defer { planning.cancel() }
@@ -230,21 +259,42 @@ final class Workshop: Identifiable {
             shown = .now
             if phase != .writing { phase = .writing }
             if draft == nil { preview = AppWriter.details(in: reply) ?? preview }
-            step = Step(writing: reply)
+            follow(reply)
             // A word still arriving waits for its end.
             let whole = reply[...(reply.lastIndex { !$0.isLetter } ?? reply.startIndex)]
             words = Array((words + Step.words(in: whole.dropFirst(read))).suffix(24))
             read = whole.count
-            background?.update(0.25 + 0.7 * min(1, Double(read) / 22_000), step.title)
+            // How long it will be isn't known, so it slows as it goes on.
+            let start = isEditing ? 0.4 : 0.05
+            advance(to: start + (0.96 - start) * (1 - exp(-Double(read) / (isEditing ? 4_000 : 20_000))))
         }
-        return try AppWriter.read(reply, current: source == nil ? version?.details : nil)
+        return reply
+    }
+
+    private func advance(to amount: Double) {
+        progress = max(progress, amount)
+        background?.update(progress, stage)
+    }
+
+    /// What's happening, in a few words.
+    var stage: String {
+        guard isEditing else { return step.title }
+        return phase == .writing ? "Making the change" : "Planning the change"
+    }
+
+    /// Long enough on each step to read it.
+    private func follow(_ reply: String) {
+        let now = Step(writing: reply)
+        guard now != step, now == .finishing || step.isEarly || steppedAt.duration(to: .now) > .seconds(8) else { return }
+        step = now
+        steppedAt = .now
     }
 }
 
-/// The stages someone sees while an app is written. Each is read from the
-/// code itself, so none of them is made up.
-enum Step: Int, Comparable {
-    case dreaming, colors, world, rules, controls, sound, finishing
+/// What someone sees while an app is written. Each is read from the code
+/// itself, so none of them is made up.
+enum Step {
+    case dreaming, colors, world, rules, drawing, controls, sound, finishing
 
     var title: String {
         switch self {
@@ -252,21 +302,34 @@ enum Step: Int, Comparable {
         case .colors: "Mixing the colors"
         case .world: "Building the world"
         case .rules: "Teaching it the rules"
+        case .drawing: "Drawing everything"
         case .controls: "Wiring up your fingers"
         case .sound: "Tuning the sound"
         case .finishing: "Finishing touches"
         }
     }
 
+    /// These come in order. The rest take turns while the script is written.
+    var isEarly: Bool { [.dreaming, .colors, .world].contains(self) }
+
     init(writing code: String) {
-        let signs: [(Step, String)] = [
-            (.finishing, "</script>"), (.sound, "AudioContext("), (.controls, "addEventListener("),
-            (.rules, "<script"), (.world, "<body"), (.colors, "<style"),
-        ]
-        self = signs.first { code.contains($0.1) }?.0 ?? .dreaming
+        self = if code.contains("</script>") { .finishing } else if code.contains("<script") {
+            Self.topic(of: String(code.suffix(1500)))
+        } else if code.contains("<body") { .world } else if code.contains("<style") { .colors } else { .dreaming }
     }
 
-    static func < (left: Step, right: Step) -> Bool { left.rawValue < right.rawValue }
+    /// What the latest part of a script is mostly about.
+    private static func topic(of code: String) -> Step {
+        let signs: [(Step, [String])] = [
+            (.sound, ["AudioContext", "createOscillator", "createGain", "frequency", ".connect("]),
+            (.controls, ["addEventListener", "pointer", "clientX", "clientY"]),
+            (.drawing, ["fillStyle", "beginPath", ".arc(", "Gradient(", ".fill(", ".stroke", "lineTo", "CurveTo"]),
+            (.rules, ["score", "best", "speed", "lives", "level", "Math.random", "if ("]),
+        ]
+        let counts = signs.map { step, words in (step, words.reduce(0) { $0 + code.ranges(of: $1).count }) }
+        guard let most = counts.max(by: { $0.1 < $1.1 }), most.1 > 0 else { return .rules }
+        return most.0
+    }
 
     static func words(in code: some StringProtocol) -> [String] {
         code.split { !$0.isASCII || !$0.isLetter }.filter { 4...11 ~= $0.count }.map { $0.lowercased() }

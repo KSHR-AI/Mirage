@@ -73,6 +73,26 @@ struct Backdrop: View {
     }
 }
 
+/// Fills as the work goes on.
+struct ProgressBar: View {
+    /// From 0 to 1.
+    let value: Double
+
+    var body: some View {
+        Capsule().fill(.white.opacity(0.15))
+            .overlay(alignment: .leading) {
+                GeometryReader { space in
+                    Capsule().fill(Theme.ring).frame(width: max(4, space.size.width * value))
+                }
+            }
+            .frame(height: 4)
+            .animation(.linear(duration: 0.8), value: value)
+            .accessibilityElement()
+            .accessibilityLabel("Progress")
+            .accessibilityValue(value.formatted(.percent.precision(.fractionLength(0))))
+    }
+}
+
 /// The main button on a screen.
 struct PillButton: ButtonStyle {
     enum Look { case ring, white, quiet }

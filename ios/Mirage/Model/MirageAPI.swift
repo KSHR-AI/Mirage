@@ -82,12 +82,22 @@ struct MirageAPI {
             "color": app.details.color, "ageRating": app.details.ageRating, "code": app.code,
         ]
         if id == nil, let remixOf { body["remixOf"] = remixOf }
-        let reply: Reply = if let id {
-            try await send("PUT", "apps/\(id)", body)
-        } else {
-            try await send("POST", "apps", body)
+        func submit() async throws -> PostedApp {
+            let reply: Reply = if let id {
+                try await send("PUT", "apps/\(id)", body)
+            } else {
+                try await send("POST", "apps", body)
+            }
+            return reply.app
         }
-        return reply.app
+        do {
+            return try await submit()
+        } catch let failure as Failure where failure.code == "bad-icon" {
+            // The server is older than this app and doesn't know the icon.
+            body["symbol"] = "sparkles"
+            body["color"] = "blue"
+            return try await submit()
+        }
     }
 
     func delete(_ id: String) async throws { let _: Empty = try await send("DELETE", "apps/\(id)") }

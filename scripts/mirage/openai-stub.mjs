@@ -9,7 +9,8 @@
  * https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations
  *
  * Words in a prompt trigger failures: "usage limit", "not eligible",
- * "unavailable", "cut off", and "refuse". "slowly" makes it take longer.
+ * "unavailable", "cut off", and "refuse". "slowly" makes it take longer. In a
+ * change, "misfit" and "typo" send edits that don't fit or don't parse.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -228,6 +229,18 @@ ${link("plus", "Test user with Plus", "main")}${link("free", "Test user without 
     const current = text.split("CURRENT CODE\n")[1];
     if (/refuse/i.test(request)) {
       output = "I can’t help make that. Try describing a different app.";
+    } else if (current && request.includes("<<<<<<< FIND")) {
+      const accent = current.match(/--accent: #\w+/)?.[0];
+      const edit = (find, replace) =>
+        `<<<<<<< FIND\n${find}\n=======\n${replace}\n>>>>>>> REPLACE\n`;
+      output = [
+        /misfit/i.test(request) && edit("not in the code", ""),
+        /typo/i.test(request) && edit("</script>", "if (</script>"),
+        accent && edit(accent, "--accent: #b388ff"),
+        edit("</style>", "canvas { filter: hue-rotate(65deg); }\n</style>"),
+      ]
+        .filter(Boolean)
+        .join("\n");
     } else if (current) {
       output = current
         .replace(/--accent: #\w+/g, "--accent: #b388ff")

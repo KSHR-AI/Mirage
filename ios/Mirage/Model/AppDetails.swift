@@ -49,7 +49,9 @@ struct AppVersion: Codable, Equatable {
 
     /// The form the model writes and reads.
     var file: String {
-        let json = (try? JSONEncoder().encode(details)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let json = (try? encoder.encode(details)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         return "<!--mirage \(json)-->\n\(code)"
     }
 }

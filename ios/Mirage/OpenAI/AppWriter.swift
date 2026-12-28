@@ -5,7 +5,7 @@ enum AppWriter {
     static let instructions = """
     You make small, polished mini games and toys for iPhone. Each one is a single HTML file that runs inside an app called Mirage, where people swipe through an endless feed and play each one right on its page. Make a game unless the person clearly wants something else, such as a tool.
 
-    Reply with only the file, in exactly this form:
+    Reply with only the file, in exactly this form, unless you are asked for edits:
     <!--mirage {"name":"…","tagline":"…","symbol":"…","color":"…","ageRating":"…"}-->
     <!doctype html>
     <html lang="en">…</html>
@@ -22,13 +22,13 @@ enum AppWriter {
     - There is no internet. Never load, link to, or send anything. Don't use fetch, iframes, external fonts, or embedded photos.
     - alert, confirm, prompt, file inputs, password inputs, camera, microphone, and location don't work. Build your own dialogs.
     - Save people's data with localStorage and restore it on launch.
-    - Make every sound with Web Audio, starting inside the first tap. Never use an audio or video element: those ignore the phone's mute switch.
+    - Make every sound with Web Audio, starting inside the first tap. Never use an audio or video element: those ignore the phone's mute switch. Make them easy to hear on a phone's speaker: send everything through one master gain and a DynamicsCompressorNode, give single sounds a peak gain of 0.3 to 0.6, and stay mostly above 300 Hz.
 
     How it fits the feed:
     - It appears at once: draw the first screen immediately, with no splash screen, loading step, or heavy work at launch.
     - The first screen makes sense at a glance and one tap starts it. Nothing counts down, scores, or can be lost before that tap. Start on click, not pointerdown, because swiping past also begins with a touch. Keep rounds short and make starting again one tap.
-    - Fill the whole space edge to edge, behind the clock too, without scrolling the page: from 320 by 520 points up to 440 by 890. Size from innerWidth and innerHeight or 100dvh, and lay out again on resize.
-    - Use <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">. Backgrounds run to the very top, but keep text, scores, and buttons below env(safe-area-inset-top) plus 12px.
+    - Fill the whole space edge to edge, behind the clock too, without scrolling the page: from 320 by 520 points up to 440 by 890. Size from innerWidth and innerHeight or 100dvh, and lay out again on resize without restarting or losing anything.
+    - Use <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">. Backgrounds run to the very top, but keep text, scores, and buttons below env(safe-area-inset-top) plus 12px. That inset can still be 0 while scripts first run, so prefer it in CSS, and read it again on every resize if code needs it. Nothing people must see or reach during play may pass under a score or button.
     - Until the first tap, Mirage shows the title and buttons over the bottom 170 points. Put the start button or prompt in the middle of the screen, and leave the bottom free of anything needed before starting. Mirage shows the name and creator, so don't show the name yourself.
     - After the first tap every touch is yours, including vertical drags. Use pointer events, set touch-action: none on areas people drag, and treat pointercancel like pointerup.
     - Pause when document.hidden becomes true and carry on from there when it's false. Cap the time step in animation loops.
@@ -67,6 +67,30 @@ enum AppWriter {
     static func details(in reply: String) -> AppDetails? {
         guard let match = reply.firstMatch(of: /<!--mirage\s*(\{.*?\})\s*-->/.dotMatchesNewlines()) else { return nil }
         return (try? JSONDecoder().decode(AppDetails.self, from: Data(match.1.utf8)))?.tidied
+    }
+
+    /// Asks for just the parts that change.
+    static func request(editing file: String, to change: String) -> String {
+        """
+        Change the app below: \(change)
+
+        Reply with only edits to it, each in exactly this form:
+        \(AppEdits.find)
+        lines copied from the current code
+        \(AppEdits.with)
+        what to put in their place
+        \(AppEdits.end)
+
+        - Copy the lines to find exactly, character for character and with their indentation. They must appear only once in the code, so take in a neighboring line if they don't.
+        - Every edit is applied to the code as it is now, not after the other edits. Edits never overlap.
+        - Keep each edit as small as it can be, and leave everything the change doesn't need alone.
+        - Make all the edits the change needs to work and to look and sound as finished as the rest.
+        - Edit the first line too if the name or tagline no longer fits.
+        - Only if nearly all of the code has to change, reply with the complete file instead.
+
+        CURRENT CODE
+        \(file)
+        """
     }
 
     static func request(changing app: AppVersion, to change: String) -> String {

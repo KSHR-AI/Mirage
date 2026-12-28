@@ -9,6 +9,7 @@ struct MakingView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var toy = SparkToy()
     @State private var isStopping = false
+    @State private var heard: Set<Step> = []
 
     var body: some View {
         ZStack {
@@ -26,7 +27,7 @@ struct MakingView: View {
         .onChange(of: workshop.step) {
             Feel.snap()
             toy.ripple()
-            AccessibilityNotification.Announcement(workshop.step.title).post()
+            if heard.insert(workshop.step).inserted { AccessibilityNotification.Announcement(workshop.step.title).post() }
         }
         .alert("Stop making this?", isPresented: $isStopping) {
             Button("Stop", role: .destructive) { studio.leave() }
@@ -49,17 +50,7 @@ struct MakingView: View {
                     ))
             }
             .animation(.snappy(duration: 0.4), value: workshop.step)
-            HStack(spacing: 5) {
-                ForEach(0..<7, id: \.self) { step in
-                    Capsule()
-                        .fill(step <= workshop.step.rawValue ? AnyShapeStyle(Theme.ring) : AnyShapeStyle(.white.opacity(0.15)))
-                        .frame(height: 4)
-                }
-            }
-            .frame(maxWidth: 220)
-            .animation(.easeOut, value: workshop.step)
-            .accessibilityElement()
-            .accessibilityLabel("Step \(workshop.step.rawValue + 1) of 7")
+            ProgressBar(value: workshop.progress).frame(maxWidth: 220)
             if let details = workshop.preview {
                 HStack(spacing: 10) {
                     Poster(details: details).frame(width: 44, height: 44).clipShape(.rect(cornerRadius: 12))
@@ -82,7 +73,7 @@ struct MakingView: View {
         VStack(spacing: 10) {
             Text(workshop.hasRestarted
                 ? "iOS stopped it while you were away, so it started over."
-                : "About three minutes. We’ll tell you when it’s ready.")
+                : "About four minutes. We’ll tell you when it’s ready.")
                 .font(.footnote)
                 .foregroundStyle(Theme.quiet)
             Button("Keep playing") { studio.isOpen = false }.buttonStyle(PillButton(look: .quiet))
@@ -177,12 +168,12 @@ final class SparkToy {
     }
 
     private func collect(_ spark: Spark) {
-        caught += 1
         glow = 1
         // Only when someone is playing. The ring also catches a few by itself.
-        streak += 1
-        sinceCatch = 0
         if finger != nil {
+            caught += 1
+            streak += 1
+            sinceCatch = 0
             Feel.tap()
             Feel.play(.spark(streak - 1))
         }
