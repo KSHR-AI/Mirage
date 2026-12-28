@@ -163,9 +163,6 @@ export function parseDraft(body: Record<string, unknown>): AppDraft | Invalid {
       message: `Describe your app in up to ${LIMITS.tagline} characters.`,
     };
   }
-  if (!oneOf(SYMBOLS, body.symbol) || !oneOf(COLORS, body.color)) {
-    return { error: "bad-icon", message: "Choose an icon and color." };
-  }
   if (!oneOf(AGE_RATINGS, body.ageRating)) {
     return {
       error: "bad-age-rating",
@@ -182,8 +179,10 @@ export function parseDraft(body: Record<string, unknown>): AppDraft | Invalid {
   return {
     name,
     tagline,
-    symbol: body.symbol,
-    color: body.color,
+    // The model picks these, and a newer app may offer more than this server
+    // knows. Neither is worth stopping someone from sharing.
+    symbol: oneOf(SYMBOLS, body.symbol) ? body.symbol : SYMBOLS[0],
+    color: oneOf(COLORS, body.color) ? body.color : COLORS[0],
     ageRating: body.ageRating,
     code,
   };

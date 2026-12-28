@@ -121,7 +121,6 @@ describe("posting", () => {
   it.each([
     [{ name: "" }, "bad-name"],
     [{ tagline: "x".repeat(81) }, "bad-tagline"],
-    [{ symbol: "applelogo" }, "bad-icon"],
     [{ ageRating: "18+" }, "bad-age-rating"],
     [{ code: "hello" }, "bad-code"],
     [{ code: `<html>${"é".repeat(131_100)}` }, "too-large"],
@@ -171,6 +170,12 @@ it.each([
   const start = performance.now();
   reviewDraft({ ...draft, code } as AppDraft);
   expect(performance.now() - start).toBeLessThan(1500);
+});
+
+it("shares a game with an icon it doesn’t know", async () => {
+  const token = await creator("u1", "ana");
+  await publish(token, { symbol: "applelogo", color: "beige" });
+  expect(await list("")).toMatchObject([{ symbol: "sparkles", color: "blue" }]);
 });
 
 it("finds apps by ID", async () => {
