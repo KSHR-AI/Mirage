@@ -3,3 +3,4 @@ dist
 node_modules
 research
 pnpm-lock.yaml
+scripts/mirage/samples

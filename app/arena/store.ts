@@ -226,7 +226,7 @@ export class MemoryStore implements VoteStore {
   }
 }
 
-function readRedisConfig() {
+export function readRedisConfig() {
   const url =
     process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL ?? "";
   const token =

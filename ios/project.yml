@@ -1,0 +1,68 @@
+# Generates Mirage.xcodeproj: run `xcodegen generate` in this folder.
+name: Mirage
+options:
+  bundleIdPrefix: com.mirageml
+  deploymentTarget:
+    iOS: "18.4"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Mirage:
+    type: application
+    platform: iOS
+    sources: [Mirage]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mirageml.mirage
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+      configs:
+        Release:
+          CODE_SIGN_ENTITLEMENTS: Mirage/Mirage.entitlements
+    info:
+      path: Mirage/Info.plist
+      properties:
+        CFBundleDisplayName: Mirage
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: { UIColorName: Ink, UIImageName: LaunchMark }
+        UIUserInterfaceStyle: Dark
+        CADisableMinimumFrameDurationOnPhone: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        BGTaskSchedulerPermittedIdentifiers: [com.mirageml.mirage.make.*]
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: com.mirageml.mirage
+            CFBundleURLSchemes: [mirage]
+    postBuildScripts:
+      # Debug builds talk to local servers over HTTP. Release builds cannot.
+      - name: Allow local servers in Debug
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$CONFIGURATION" = "Debug" ]; then
+            plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$plist" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$plist" 2>/dev/null || true
+          fi
+  MirageTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [MirageTests]
+    dependencies:
+      - target: Mirage
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Mirage:
+    build:
+      targets:
+        Mirage: all
+        MirageTests: [test]
+    test:
+      targets: [MirageTests]

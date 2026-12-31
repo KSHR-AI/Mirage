@@ -1,0 +1,74 @@
+<!--mirage {"name":"Pancake Tower","tagline":"Drop pancakes and see how high you can stack","symbol":"square.stack.3d.up.fill","color":"orange","ageRating":"4+"}-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stack them high</title>
+<style>
+:root { --accent: #ff8a3d; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+html, body { height: 100%; margin: 0; overflow: hidden; color: #fff; font: 600 17px/1.35 -apple-system, sans-serif; touch-action: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+#score { position: fixed; top: calc(env(safe-area-inset-top) + 14px); left: 0; right: 0; text-align: center; font: 900 60px/1 ui-rounded, -apple-system, sans-serif; pointer-events: none; transition: transform .16s; }
+#menu { position: fixed; inset: 0 24px 34vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; pointer-events: none; transition: opacity .2s; }
+#menu.off { opacity: 0; }
+#big { font: 900 44px/1.05 ui-rounded, -apple-system, sans-serif; }
+#go { margin-top: 14px; padding: 16px 34px; border-radius: 40px; background: var(--accent); color: #14102a; font-weight: 800; font-size: 19px; animation: bob 1.4s ease-in-out infinite; }
+@keyframes bob { 50% { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { #go { animation: none; } }
+body { background: #ffb25b; } #score, #big, #tip { color: #5c2a0c; } #go { color: #fff; background: #d9480f; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="score"></div>
+<div id="menu"><div id="big">Stack them high</div><div id="tip">Tap to drop each pancake</div><div id="go">Play</div></div>
+<script>
+let stack = [], now = null, view = 0, crumbs = [], perfect = 0;
+const tall = 30;
+function start() { stack = [{ x: w / 2, s: Math.min(w * .56, 230) }]; view = 0; crumbs = []; perfect = 0; next(); }
+function next() { const top = stack.at(-1); now = { s: top.s, x: 0, a: stack.length % 2 ? 0 : Math.PI }; }
+addEventListener("pointerdown", () => {
+  if (!on || !now) return;
+  const top = stack.at(-1), off = now.x - top.x, keep = top.s - Math.abs(off);
+  if (keep < 12) { crumbs.push({ x: now.x, y: level(stack.length), s: now.s, v: 0, r: 0 }); now = null; return finish(points + (points === 1 ? " pancake" : " pancakes")); }
+  if (Math.abs(off) < 7) { stack.push({ x: top.x, s: Math.min(top.s + (++perfect > 2 ? 10 : 0), 240) }); note(660 + perfect * 60, .3); burst(top.x, level(stack.length - 1), "#fff3c4", 26); }
+  else { perfect = 0; stack.push({ x: top.x + off / 2, s: keep }); crumbs.push({ x: now.x + Math.sign(off) * keep / 2, y: level(stack.length - 1), s: Math.abs(off), v: 0, r: 0 }); note(300 + stack.length * 9); burst(top.x + off / 2, level(stack.length - 1), "#e8973a", 8); }
+  add(); next();
+});
+const level = (i) => h - 150 - i * tall + view;
+function cake(x, y, s, r = 0, golden) {
+  g.save(); g.translate(x, y); g.rotate(r); const q = s / 2;
+  g.fillStyle = "#b8621b"; g.beginPath(); g.roundRect(-q, -tall / 2 + 3, s, tall - 2, 15); g.fill();
+  g.fillStyle = golden ? "#ffd27a" : "#f0a848"; g.beginPath(); g.roundRect(-q, -tall / 2, s, tall - 9, 13); g.fill();
+  g.fillStyle = "#ffffff55"; g.beginPath(); g.roundRect(-q + 12, -tall / 2 + 4, Math.max(0, s - 24) * .5, 4, 2); g.fill(); g.restore();
+}
+function draw(dt, t) {
+  const b = g.createLinearGradient(0, 0, 0, h), day = Math.min(1, stack.length / 40); b.addColorStop(0, `hsl(${36 + day * 170} 95% ${72 - day * 12}%)`); b.addColorStop(1, `hsl(${24 + day * 20} 95% 66%)`); g.fillStyle = b; g.fillRect(-30, -30, w + 60, h + 60);
+  g.save(); g.translate(w / 2, h * .42); g.rotate(t * .06); g.fillStyle = "#ffffff1c"; for (let i = 0; i < 12; i++) { g.rotate(Math.PI / 6); g.beginPath(); g.moveTo(0, 0); g.lineTo(-60, -h); g.lineTo(60, -h); g.fill(); } g.restore();
+  if (!stack.length) { stack = Array.from({ length: 5 }, (_, i) => ({ x: w / 2 + [0, 6, -5, 4, -2][i], s: 210 - i * 7 })); }
+  view += (Math.max(0, (stack.length - 7) * tall) - view) * Math.min(1, dt * 6);
+  g.fillStyle = "#fff"; g.beginPath(); g.ellipse(w / 2, level(0) + 20, 150, 20, 0, 0, 7); g.fill(); g.fillStyle = "#f3d9c0"; g.beginPath(); g.ellipse(w / 2, level(0) + 16, 124, 12, 0, 0, 7); g.fill();
+  stack.forEach((p, i) => { const y = level(i); if (y < h + 40) cake(p.x, y, p.s, 0, i % 4 === 3); });
+  const top = stack.at(-1), ty = level(stack.length - 1) - tall / 2; g.fillStyle = "#ffe98a"; g.beginPath(); g.roundRect(top.x - 17, ty - 9, 34, 13, 5); g.fill();
+  if (on && now) { now.a += dt * (1.9 + stack.length * .035); now.x = w / 2 + Math.sin(now.a - Math.PI / 2) * w * .42; cake(now.x, level(stack.length) - 14, now.s, 0, stack.length % 4 === 3); }
+  for (const p of crumbs) { p.v += 1500 * dt; p.y += p.v * dt; p.r += dt * 3; cake(p.x, p.y, p.s, p.r); } crumbs = crumbs.filter((p) => p.y < h + 80);
+}
+const $ = (id) => document.getElementById(id), c = $("c"), g = c.getContext("2d"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let w, h, on = false, last = 0, shake = 0, bits = [], points = 0, endedAt = 0, audio;
+function size() { const d = devicePixelRatio || 1; w = innerWidth; h = innerHeight; c.width = w * d; c.height = h * d; g.setTransform(d, 0, 0, d, 0, 0); }
+addEventListener("resize", size); size();
+function note(f, long = .2, type = "triangle") { if (!audio) return; const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime; o.type = type; o.frequency.value = f; v.gain.setValueAtTime(.18, t); v.gain.exponentialRampToValueAtTime(.001, t + long); o.connect(v).connect(audio.destination); o.start(); o.stop(t + long); }
+function burst(x, y, color, n = 16) { for (let i = 0; i < (calm ? 4 : n); i++) { const a = Math.random() * 7, s = 60 + Math.random() * 220; bits.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, color }); } }
+function drawBits(dt) { for (const b of bits) { b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 420 * dt; b.life -= dt * 1.7; g.globalAlpha = Math.max(0, b.life); g.fillStyle = b.color; g.beginPath(); g.arc(b.x, b.y, 4.5 * Math.max(0, b.life) + 1, 0, 7); g.fill(); } g.globalAlpha = 1; bits = bits.filter((b) => b.life > 0); }
+function add(n = 1) { points += n; $("score").textContent = points; if (!calm) { $("score").style.transform = "scale(1.25)"; setTimeout(() => $("score").style.transform = "", 90); } }
+function begin() { audio ??= new AudioContext(); audio.resume(); points = 0; $("score").textContent = 0; $("menu").className = "off"; on = true; start(); }
+function finish(text) { on = false; endedAt = performance.now(); shake = 1; note(110, .5, "sawtooth"); const best = Math.max(points, +(localStorage.getItem("best") || 0)); localStorage.setItem("best", best); $("big").textContent = text; $("tip").textContent = "Best " + best; $("go").textContent = "Play again"; $("menu").className = ""; }
+// The tap that ends a round does not start the next one.
+addEventListener("click", () => { if (!on && performance.now() - endedAt > 500) begin(); });
+function frame(now) { const dt = Math.min(.04, (now - last) / 1000); last = now; shake = Math.max(0, shake - dt * 3); g.save(); if (!calm) g.translate((Math.random() - .5) * 22 * shake, (Math.random() - .5) * 22 * shake); draw(dt, now / 1000); drawBits(dt); g.restore(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

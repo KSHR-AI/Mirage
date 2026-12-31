@@ -8,3 +8,12 @@ services:
     environment:
       - name: COREPACK_ENABLE_DOWNLOAD_PROMPT
         value: "0"
+      # Trusts the stub's test accounts. Ignored in production builds.
+      - name: MIRAGE_DEV_OIDC_ISSUER
+        value: http://localhost:4010
+  - name: openai-stub
+    # Stands in for ChatGPT sign-in and generation in the iOS app's debug build.
+    command: |
+      export PATH="/opt/node-mirage/bin:$PATH"
+      exec node scripts/mirage/openai-stub.mjs
+    port: 4010

@@ -1,0 +1,64 @@
+<!--mirage {"name":"Orbit Beat","tagline":"Tap when the ring meets the planet","symbol":"music.note","color":"pink","ageRating":"4+"}-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Feel the beat</title>
+<style>
+:root { --accent: #ffe45e; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+html, body { height: 100%; margin: 0; overflow: hidden; color: #fff; font: 600 17px/1.35 -apple-system, sans-serif; touch-action: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+#score { position: fixed; top: calc(env(safe-area-inset-top) + 14px); left: 0; right: 0; text-align: center; font: 900 60px/1 ui-rounded, -apple-system, sans-serif; pointer-events: none; transition: transform .16s; }
+#menu { position: fixed; inset: 60vh 24px 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px; text-align: center; pointer-events: none; transition: opacity .2s; }
+#menu.off { opacity: 0; }
+#big { font: 900 34px/1.05 ui-rounded, -apple-system, sans-serif; }
+#go { margin-top: 14px; padding: 16px 34px; border-radius: 40px; background: var(--accent); color: #14102a; font-weight: 800; font-size: 19px; animation: bob 1.4s ease-in-out infinite; }
+@keyframes bob { 50% { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { #go { animation: none; } }
+body { background: #3d0c4f; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="score"></div>
+<div id="menu"><div id="big">Feel the beat</div><div id="tip">Tap when the ring meets the planet</div><div id="go">Play</div></div>
+<script>
+let scale = 2.6, hue = 320, pop = 0, rings = [];
+function start() { scale = 2.6; hue = 320; rings = []; }
+addEventListener("pointerdown", () => {
+  if (!on) return;
+  const miss = Math.abs(scale - 1);
+  if (miss > .26) return finish(points ? points + " in a row" : "Too soon");
+  add(); pop = 1; rings.push({ r: 1, life: 1 }); burst(w / 2, h * .46, `hsl(${hue + 40} 100% 70%)`, miss < .09 ? 30 : 14); hue = (hue + 23) % 360; scale = 2.6;
+  note([392, 440, 523, 587, 659, 784, 880, 1047][points % 8], .35); note(98, .2, "sine");
+});
+function draw(dt, t) {
+  const y = h * .46, r = Math.min(w * .19, 82), b = g.createRadialGradient(w / 2, y, 20, w / 2, y, h * .75);
+  b.addColorStop(0, `hsl(${hue} 75% 38%)`); b.addColorStop(1, `hsl(${hue - 50} 80% 11%)`); g.fillStyle = b; g.fillRect(-30, -30, w + 60, h + 60);
+  for (let i = 1; i < 6; i++) { g.strokeStyle = `hsl(${hue} 90% 80% / .09)`; g.lineWidth = 2; g.beginPath(); g.arc(w / 2, y, r * (1 + i * .75), 0, 7); g.stroke(); const a = t * (.9 / i) + i * 2; g.fillStyle = `hsl(${hue + i * 30} 90% 75% / .8)`; g.beginPath(); g.arc(w / 2 + Math.cos(a) * r * (1 + i * .75), y + Math.sin(a) * r * (1 + i * .75), 4 + i, 0, 7); g.fill(); }
+  if (on) { scale -= dt * (1.15 + points * .045); if (scale < .7) finish(points ? points + " in a row" : "Too late"); } else scale = 1.3 + Math.sin(t * 2.4) * .3;
+  pop = Math.max(0, pop - dt * 4);
+  for (const p of rings) { p.life -= dt * 2; p.r += dt * 4; g.globalAlpha = Math.max(0, p.life); g.strokeStyle = "#fff"; g.lineWidth = 6; g.beginPath(); g.arc(w / 2, y, r * p.r, 0, 7); g.stroke(); } g.globalAlpha = 1; rings = rings.filter((p) => p.life > 0);
+  const q = r * (1 + pop * .22), s = g.createRadialGradient(w / 2 - q * .35, y - q * .4, 4, w / 2, y, q); s.addColorStop(0, "#fff6d6"); s.addColorStop(.4, `hsl(${hue + 50} 100% 68%)`); s.addColorStop(1, `hsl(${hue + 10} 90% 45%)`);
+  g.shadowColor = `hsl(${hue + 40} 100% 65%)`; g.shadowBlur = 50; g.fillStyle = s; g.beginPath(); g.arc(w / 2, y, q, 0, 7); g.fill(); g.shadowBlur = 0;
+  g.strokeStyle = Math.abs(scale - 1) < .26 && on ? "#ffe45e" : "#fff"; g.lineWidth = 7; g.beginPath(); g.arc(w / 2, y, r * scale, 0, 7); g.stroke();
+}
+const $ = (id) => document.getElementById(id), c = $("c"), g = c.getContext("2d"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let w, h, on = false, last = 0, shake = 0, bits = [], points = 0, endedAt = 0, audio;
+function size() { const d = devicePixelRatio || 1; w = innerWidth; h = innerHeight; c.width = w * d; c.height = h * d; g.setTransform(d, 0, 0, d, 0, 0); }
+addEventListener("resize", size); size();
+function note(f, long = .2, type = "triangle") { if (!audio) return; const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime; o.type = type; o.frequency.value = f; v.gain.setValueAtTime(.18, t); v.gain.exponentialRampToValueAtTime(.001, t + long); o.connect(v).connect(audio.destination); o.start(); o.stop(t + long); }
+function burst(x, y, color, n = 16) { for (let i = 0; i < (calm ? 4 : n); i++) { const a = Math.random() * 7, s = 60 + Math.random() * 220; bits.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, color }); } }
+function drawBits(dt) { for (const b of bits) { b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 420 * dt; b.life -= dt * 1.7; g.globalAlpha = Math.max(0, b.life); g.fillStyle = b.color; g.beginPath(); g.arc(b.x, b.y, 4.5 * Math.max(0, b.life) + 1, 0, 7); g.fill(); } g.globalAlpha = 1; bits = bits.filter((b) => b.life > 0); }
+function add(n = 1) { points += n; $("score").textContent = points; if (!calm) { $("score").style.transform = "scale(1.25)"; setTimeout(() => $("score").style.transform = "", 90); } }
+function begin() { audio ??= new AudioContext(); audio.resume(); points = 0; $("score").textContent = 0; $("menu").className = "off"; on = true; start(); }
+function finish(text) { on = false; endedAt = performance.now(); shake = 1; note(110, .5, "sawtooth"); const best = Math.max(points, +(localStorage.getItem("best") || 0)); localStorage.setItem("best", best); $("big").textContent = text; $("tip").textContent = "Best " + best; $("go").textContent = "Play again"; $("menu").className = ""; }
+// The tap that ends a round does not start the next one.
+addEventListener("click", () => { if (!on && performance.now() - endedAt > 500) begin(); });
+function frame(now) { const dt = Math.min(.04, (now - last) / 1000); last = now; shake = Math.max(0, shake - dt * 3); g.save(); if (!calm) g.translate((Math.random() - .5) * 22 * shake, (Math.random() - .5) * 22 * shake); draw(dt, now / 1000); drawBits(dt); g.restore(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

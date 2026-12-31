@@ -1,0 +1,69 @@
+<!--mirage {"name":"Star Catcher","tagline":"Slide to catch falling stars before they land","symbol":"star.fill","color":"indigo","ageRating":"4+"}-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Catch them all</title>
+<style>
+:root { --accent: #ffd25e; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+html, body { height: 100%; margin: 0; overflow: hidden; color: #fff; font: 600 17px/1.35 -apple-system, sans-serif; touch-action: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+#score { position: fixed; top: calc(env(safe-area-inset-top) + 14px); left: 0; right: 0; text-align: center; font: 900 60px/1 ui-rounded, -apple-system, sans-serif; pointer-events: none; transition: transform .16s; }
+#menu { position: fixed; inset: 0 24px 12vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; pointer-events: none; transition: opacity .2s; }
+#menu.off { opacity: 0; }
+#big { font: 900 44px/1.05 ui-rounded, -apple-system, sans-serif; }
+#go { margin-top: 14px; padding: 16px 34px; border-radius: 40px; background: var(--accent); color: #14102a; font-weight: 800; font-size: 19px; animation: bob 1.4s ease-in-out infinite; }
+@keyframes bob { 50% { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { #go { animation: none; } }
+body { background: #1b1464; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="score"></div>
+<div id="menu"><div id="big">Catch them all</div><div id="tip">Slide your finger to move the moon</div><div id="go">Play</div></div>
+<script>
+let x = 0, stars = [], lives = 3, wait = 0, tilt = 0;
+const sky = Array.from({ length: 70 }, () => [Math.random(), Math.random(), Math.random()]);
+function start() { stars = []; lives = 3; wait = .3; x = w / 2; }
+addEventListener("pointermove", (e) => { if (on) { tilt = e.clientX - x; x = e.clientX; } });
+addEventListener("pointerdown", (e) => { if (on) x = e.clientX; });
+function star(cx, cy, r, turn) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = Math.PI * i / 5 + turn, q = i % 2 ? r * .5 : r; g.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q); } g.closePath(); g.lineJoin = "round"; g.lineWidth = 6; g.stroke(); g.fill(); }
+function hill(y, tall, color, t) { g.fillStyle = color; g.beginPath(); g.moveTo(-30, h + 30); for (let i = -30; i <= w + 30; i += 12) g.lineTo(i, y + Math.sin(i / 70 + t) * tall); g.lineTo(w + 30, h + 30); g.fill(); }
+function draw(dt, t) {
+  const b = g.createLinearGradient(0, 0, 0, h); b.addColorStop(0, "#150f4f"); b.addColorStop(.55, "#4b2a9b"); b.addColorStop(1, "#f0679e"); g.fillStyle = b; g.fillRect(-30, -30, w + 60, h + 60);
+  for (const [a, y, z] of sky) { g.globalAlpha = .25 + .5 * Math.abs(Math.sin(t * z + a * 9)); g.fillStyle = "#fff"; g.fillRect(a * w, y * h * .7, 1 + z * 2, 1 + z * 2); } g.globalAlpha = 1;
+  hill(h - 120, 26, "#5a2a8f", 1); hill(h - 66, 18, "#33155f", 3);
+  if (!on && !endedAt) x = w / 2 + Math.sin(t) * w * .28;
+  const by = h - 140, pull = Math.max(-.5, Math.min(.5, tilt / 40)); tilt *= .85;
+  if (on && (wait -= dt) <= 0) { stars.push({ x: 40 + Math.random() * (w - 80), y: -20, v: 190 + points * 7, r: 0 }); wait = Math.max(.32, .95 - points * .02); }
+  if (!on && !endedAt && stars.length < 3) stars.push({ x: 40 + Math.random() * (w - 80), y: -20 - Math.random() * 300, v: 130, r: 0 });
+  for (const s of stars) {
+    s.y += s.v * dt; s.r += dt * 2; const f = g.createLinearGradient(0, s.y - 90, 0, s.y); f.addColorStop(0, "#ffd25e00"); f.addColorStop(1, "#ffd25e88"); g.fillStyle = f; g.fillRect(s.x - 7, s.y - 90, 14, 90);
+    g.fillStyle = g.strokeStyle = "#ffd25e"; star(s.x, s.y, 15, s.r);
+    if (on && s.y > by - 20 && s.y < by + 30 && Math.abs(s.x - x) < 62) { s.done = 1; add(); burst(s.x, by, "#ffd25e"); note(520 + (points % 8) * 70); }
+    else if (s.y > h + 20) { s.done = 1; if (on) { lives--; shake = .5; note(150, .3); if (!lives) finish("You caught " + points); } }
+  }
+  stars = stars.filter((s) => !s.done);
+  g.save(); g.translate(x, by); g.rotate(pull); g.shadowColor = "#ffe9b8"; g.shadowBlur = 30; g.fillStyle = "#fff3d1"; g.beginPath(); g.arc(0, -8, 56, .12, Math.PI - .12); g.quadraticCurveTo(0, 26, 55, -1); g.fill(); g.restore();
+  if (on) for (let i = 0; i < 3; i++) { g.fillStyle = i < lives ? "#ff7eb0" : "#ffffff40"; g.beginPath(); g.arc(w / 2 - 20 + i * 20, 0 + parseFloat(getComputedStyle($("score")).top) + 76, 5, 0, 7); g.fill(); }
+}
+const $ = (id) => document.getElementById(id), c = $("c"), g = c.getContext("2d"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let w, h, on = false, last = 0, shake = 0, bits = [], points = 0, endedAt = 0, audio;
+function size() { const d = devicePixelRatio || 1; w = innerWidth; h = innerHeight; c.width = w * d; c.height = h * d; g.setTransform(d, 0, 0, d, 0, 0); }
+addEventListener("resize", size); size();
+function note(f, long = .2, type = "triangle") { if (!audio) return; const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime; o.type = type; o.frequency.value = f; v.gain.setValueAtTime(.18, t); v.gain.exponentialRampToValueAtTime(.001, t + long); o.connect(v).connect(audio.destination); o.start(); o.stop(t + long); }
+function burst(x, y, color, n = 16) { for (let i = 0; i < (calm ? 4 : n); i++) { const a = Math.random() * 7, s = 60 + Math.random() * 220; bits.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, color }); } }
+function drawBits(dt) { for (const b of bits) { b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 420 * dt; b.life -= dt * 1.7; g.globalAlpha = Math.max(0, b.life); g.fillStyle = b.color; g.beginPath(); g.arc(b.x, b.y, 4.5 * Math.max(0, b.life) + 1, 0, 7); g.fill(); } g.globalAlpha = 1; bits = bits.filter((b) => b.life > 0); }
+function add(n = 1) { points += n; $("score").textContent = points; if (!calm) { $("score").style.transform = "scale(1.25)"; setTimeout(() => $("score").style.transform = "", 90); } }
+function begin() { audio ??= new AudioContext(); audio.resume(); points = 0; $("score").textContent = 0; $("menu").className = "off"; on = true; start(); }
+function finish(text) { on = false; endedAt = performance.now(); shake = 1; note(110, .5, "sawtooth"); const best = Math.max(points, +(localStorage.getItem("best") || 0)); localStorage.setItem("best", best); $("big").textContent = text; $("tip").textContent = "Best " + best; $("go").textContent = "Play again"; $("menu").className = ""; }
+// The tap that ends a round does not start the next one.
+addEventListener("click", () => { if (!on && performance.now() - endedAt > 500) begin(); });
+function frame(now) { const dt = Math.min(.04, (now - last) / 1000); last = now; shake = Math.max(0, shake - dt * 3); g.save(); if (!calm) g.translate((Math.random() - .5) * 22 * shake, (Math.random() - .5) * 22 * shake); draw(dt, now / 1000); drawBits(dt); g.restore(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
