@@ -11,8 +11,7 @@ import { appPath } from "./links";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Apps on Mirage",
-  description:
-    "Every mini app people have made and posted with Mirage for iOS.",
+  description: "Every mini app posted in Mirage for iOS.",
 };
 
 /** The public index of mini apps that App Review guideline 4.7.4 asks for. */
@@ -28,7 +27,10 @@ export default async function AppsPage({
   return (
     <Shell>
       <h1>Apps on Mirage</h1>
-      <p>Made by people describing what they wanted. They run in Mirage.</p>
+      <p>
+        Made with AI by people who use Mirage and by the team behind it. They
+        run in Mirage.
+      </p>
       {apps.length === 0 ? <p>Nothing has been posted yet.</p> : null}
       <ul className={styles.list}>
         {apps.map((app) => (
