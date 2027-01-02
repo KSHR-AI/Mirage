@@ -14,8 +14,8 @@ export default function SupportPage() {
       </p>
       <h2>Do I need a paid ChatGPT plan?</h2>
       <p>
-        To make apps, yes: ChatGPT Plus or Pro. Anyone can use the apps other
-        people post.
+        To make apps, yes: ChatGPT Plus or Pro. Anyone can use the apps posted
+        in Mirage.
       </p>
       <h2>I hit a usage limit</h2>
       <p>
